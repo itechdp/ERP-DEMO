@@ -349,6 +349,12 @@ export function StageModal({ stage, jobNo, edit = false, onClose }: { stage: Pro
   const taken = takenBars > 0 || takenKg > 0;
   const [bars, setBars] = useState(taken ? String(takenBars) : rec?.params.barsPlanned !== undefined ? String(rec.params.barsPlanned) : '');
   const [weightTyped, setWeightTyped] = useState<string | null>(taken ? String(takenKg) : null);
+  // Cutting on a CUSTOMER's material (job work, migration 99): the KG of their material used — recorded on the Cutting entry and taken off
+  // Job Work → Party Inventory; never from our Raw Inventory. Starts at the batch's received weight (or the saved figure when correcting).
+  const jwLine = state.jobWork.find((w) => w.jobNo === jobNo);
+  const [partyKg, setPartyKg] = useState<string>(() =>
+    rec?.params.weightKg != null ? String(rec.params.weightKg) : jwLine?.materialSource === 'customer' && jwLine.receivedWeight ? String(jwLine.receivedWeight) : '',
+  );
   // Checked By: one or more supervisors, picked the same way as Manpower; saved as "Name, Name" (optional)
   const [checkedBy, setCheckedBy] = useState<string[]>(() => splitNames(rec?.operator));
   // who did the work (Cutting / Trimming: "Manpower", Forging: "Forger") — any number of names from Settings → Plant Staff, picked by
@@ -385,11 +391,16 @@ export function StageModal({ stage, jobNo, edit = false, onClose }: { stage: Pro
   // what this job can use: what is in stock plus what it already holds
   const errBars = !issuing ? null : bars.trim() === '' ? 'Enter the bars used (0 if none)' : !(barsN >= 0) || !Number.isInteger(barsN) ? 'Whole number' : barsN > raw.bars + takenBars ? `Only ${fmtNum(raw.bars + takenBars)} bars available` : null;
   const errW = !issuing ? null : !(wN > 0) ? 'Enter the weight cut' : wN > raw.kg + takenKg + 0.0005 ? `Only ${fmtKg(raw.kg + takenKg)} available` : null;
+  // the customer's material used at Cutting: required, and no more than this batch received
+  const partyCut = stage === 'cutting' && editableInput && !ownStock;
+  const partyKgN = Number(partyKg);
+  const partyRecv = jwLine?.receivedWeight ?? 0;
+  const errPartyKg = !partyCut ? null : partyKg.trim() === '' || !(partyKgN > 0) ? 'Enter the KG of the customer’s material used' : partyRecv > 0 && partyKgN > partyRecv + 0.0005 ? `Only ${fmtKg(partyRecv)} received on this batch` : null;
   const moreBars = Math.max(0, (Number.isFinite(barsN) ? barsN : 0) - takenBars);
   const moreKg = Math.max(0, Math.round(((Number.isFinite(wN) ? wN : 0) - takenKg) * 1000) / 1000);
 
   const errOk = editableInput ? (okTyped.trim() === '' || !(okN >= 0) || !Number.isInteger(okN) ? 'Enter a whole quantity' : !(inN > 0) ? 'Enter the OK or rejected pieces' : null) : null;
-  const errIn = editableInput ? errOk || errBars || errW : null;
+  const errIn = editableInput ? errOk || errBars || errW || errPartyKg : null;
   const errRej = (!optional && rejection === '') || rejN < 0 || !Number.isInteger(rejN) ? 'Whole number' : !editableInput && rejN > inN ? `Cannot exceed ${inN}` : null;
   // T1–T4 are optional: leave one empty and it is simply not recorded; a value that is typed must be a positive number
   const tempErr = (v: string) => (stage === 'heatTreatment' && v.trim() !== '' && !(Number(v) > 0) ? 'Enter a positive temperature' : null);
@@ -408,6 +419,7 @@ export function StageModal({ stage, jobNo, edit = false, onClose }: { stage: Pro
       const t = htParams(temps) as Record<string, number | undefined>;
       const params: Record<string, string | number | null> = {
         manpower: manpower.length ? joinNames(manpower) : null,
+        ...(partyCut ? { weightKg: partyKgN } : {}),
         ...(stage === 'heatTreatment' ? { t1: t.t1 ?? null, t2: t.t2 ?? null, t3: t.t3 ?? null, t4: t.t4 ?? null, temperature: t.temperature ?? null } : {}),
       };
       const saved = await run((now) => api.editStage(stage, jobNo, { loss: rejN, inputQty: stage === 'cutting' ? inN : undefined, operator: joinNames(checkedBy), params }, tsFor(date, now)), {
@@ -418,7 +430,7 @@ export function StageModal({ stage, jobNo, edit = false, onClose }: { stage: Pro
       return;
     }
     const stageParams: Record<string, string | number> = {
-      ...(issuing ? { barsConsumed: barsN, weightKg: wN } : {}),
+      ...(issuing ? { barsConsumed: barsN, weightKg: wN } : partyCut ? { weightKg: partyKgN } : {}),
       ...(stage === 'forging' ? { ...(skipTrim ? { skipTrimming: 1 } : {}), ...(skipHT ? { skipHeatTreatment: 1 } : {}) } : stage === 'heatTreatment' ? htParams(temps) : {}),
       ...(manpower.length ? { manpower: joinNames(manpower) } : {}),
     };
@@ -519,6 +531,16 @@ export function StageModal({ stage, jobNo, edit = false, onClose }: { stage: Pro
                   <NumInput value={weight} onChange={setWeightTyped} bad={!!errW} suffix="KG" step="any" />
                 </Field>
               </>
+            )}
+            {partyCut && (
+              <Field
+                label="Customer’s Material Used"
+                required
+                error={errPartyKg}
+                hint={`Job Work · ${partyRecv ? `${fmtKg(partyRecv)} received on this batch` : 'weight received not recorded'} — comes off Party Inventory, not our Raw Inventory`}
+              >
+                <NumInput value={partyKg} onChange={setPartyKg} bad={!!errPartyKg} suffix="KG" step="any" />
+              </Field>
             )}
           </>
         ) : (

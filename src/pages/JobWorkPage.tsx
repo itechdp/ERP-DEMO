@@ -7,7 +7,7 @@ import { withDocNo } from '../db/client';
 import { CustomerSelect } from '../masters/CustomerSelect';
 import { DocNoField, useDocNo } from '../components/DocNoField';
 import { STAGE_LABEL } from '../store/engine';
-import { MATERIAL_FAMILIES } from '../store/materials';
+import { MATERIAL_FAMILIES, findMaterial, pieceWeightKg } from '../store/materials';
 import { jobWorkDeleteReason } from '../store/deletable';
 import { Confirm, Empty, Field, FilterMenu, JobLink, Modal, NumInput, PageHeader, Search, Tabs } from '../components/ui';
 import { JobCardReport } from '../jobwork/JobCardReport';
@@ -15,6 +15,7 @@ import { useStock } from '../stock/service';
 import { fmtDate, fmtNum, matches, todayISO } from '../components/format';
 import { BASIS_LABEL, printJobWorkReceipt, processText } from '../jobwork/print';
 import { PartyInventory, lineText } from '../jobwork/PartyInventory';
+import { receivedPcsText } from '../jobwork/lineText';
 import { inr } from '../sales/print';
 import type { JobWork } from '../store/types';
 import { useTabAccess } from '../auth/tabs';
@@ -62,7 +63,7 @@ export function JobWorkPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Workflow" title="Job Work In" actions={list.length > 0 ? <><ListButtons doc={() => ({ filename: 'Job-Work-In', title: 'Job Work In', form: FORM_FORMATS.report, rows: rows.map((w) => ({ job: w.jobNo, challan: w.challanNo, date: w.challanDate, item: lineText(w) || w.itemDescription, customer: canSee('party_names') ? jobOf(w)?.customer : '', qty: w.receivedQty, weight: w.receivedWeight, source: w.materialSource === 'customer' ? 'Customer material' : 'Our material', stage: jobOf(w)?.currentStage })), cols: [{ label: 'Job No.', key: 'job' }, { label: 'Challan No.', key: 'challan' }, { label: 'Challan Date', key: 'date', kind: 'date' }, { label: 'Item', key: 'item', width: 28 }, { label: 'Customer', key: 'customer', width: 24 }, { label: 'Received (PCS)', key: 'qty', kind: 'num' }, { label: 'Weight (KG)', key: 'weight', kind: 'num' }, { label: 'Material', key: 'source', width: 18 }, { label: 'Now at', key: 'stage' }], totals: ['qty', 'weight'] })} /><Write res="job_work">{add}</Write></> : undefined} />
+      <PageHeader eyebrow="Workflow" title="Job Work In" actions={list.length > 0 ? <><ListButtons doc={() => ({ filename: 'Job-Work-In', title: 'Job Work In', form: FORM_FORMATS.report, rows: rows.map((w) => ({ job: w.jobNo, challan: w.challanNo, date: w.challanDate, item: lineText(w) || w.itemDescription, customer: canSee('party_names') ? jobOf(w)?.customer : '', qty: w.qtyEstimated ? '' : w.receivedQty, weight: w.receivedWeight, source: w.materialSource === 'customer' ? 'Customer material' : 'Our material', stage: jobOf(w)?.currentStage })), cols: [{ label: 'Job No.', key: 'job' }, { label: 'Challan No.', key: 'challan' }, { label: 'Challan Date', key: 'date', kind: 'date' }, { label: 'Item', key: 'item', width: 28 }, { label: 'Customer', key: 'customer', width: 24 }, { label: 'Received (PCS)', key: 'qty', kind: 'num' }, { label: 'Weight (KG)', key: 'weight', kind: 'num' }, { label: 'Material', key: 'source', width: 18 }, { label: 'Now at', key: 'stage' }], totals: ['qty', 'weight'] })} /><Write res="job_work">{add}</Write></> : undefined} />
       <div style={{ marginBottom: 16 }}>
         <Tabs value={tab} onChange={setTab} items={ta.only([{ value: 'batches', label: 'Job Work In', count: list.length }, { value: 'party', label: 'Party Inventory' }, { value: 'report', label: 'Job Card Report' }])} />
       </div>
@@ -139,8 +140,17 @@ export function JobWorkPage() {
                             )}
                           </td>
                           <td className="r num nowrap">
-                            {fmtNum(w.receivedQty)} PCS
-                            {w.receivedWeight ? <div className="sub">{w.receivedWeight} KG</div> : null}
+                            {w.qtyEstimated ? (
+                              <>
+                                {w.receivedWeight} KG
+                                <div className="sub" title="Received by weight — the pieces are counted at Cutting">≈ {fmtNum(w.receivedQty)} PCS (by weight)</div>
+                              </>
+                            ) : (
+                              <>
+                                {fmtNum(w.receivedQty)} PCS
+                                {w.receivedWeight ? <div className="sub">{w.receivedWeight} KG</div> : null}
+                              </>
+                            )}
                           </td>
                           <td>
                             <div>{processText(w)}</div>
@@ -257,7 +267,7 @@ function JobWorkEdit({ w, onClose }: { w: JobWork; onClose: () => void }) {
       <div className="callout info" style={{ marginBottom: 16 }}>
         <Pencil size={16} />
         <div>
-          Quantity ({fmtNum(w.receivedQty)} PCS), processes and material source stay as received because they drive stock. To change those, delete the batch (before work starts) and receive it again.
+          Quantity ({receivedPcsText(w)}), processes and material source stay as received because they drive stock. To change those, delete the batch (before work starts) and receive it again.
         </div>
       </div>
       <div className="form-grid three">
@@ -336,12 +346,18 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
   const firstKey = PROCESSES.find((x) => proc[x.key])?.key;
   const first = PROCESSES.find((x) => proc[x.key]);
 
-  // the product a line's job card makes: picked by hand, or found from the material and size when exactly one product matches
-  const matchProduct = (material: string, size: string) => {
+  // MADE INTO (JOB CARD) lists only the chosen customer's products (Product Master → Default Customer); no customer = every product
+  const custKey = f.customer.trim().toLowerCase();
+  const productsFor = useMemo(
+    () => (custKey ? state.products.filter((p) => (p.defaultCustomer || '').trim().toLowerCase() === custKey) : state.products),
+    [state.products, custKey],
+  );
+  // the product a line's job card makes: picked by hand, or found from the material and size when exactly one of the customer's products matches
+  const matchProduct = (material: string, size: string, list = productsFor) => {
     const m = material.trim().toLowerCase();
     const od = Number(size);
     if (!m && !(od > 0)) return '';
-    const hits = state.products.filter((p) => (!m || p.material.toLowerCase().includes(m)) && (!(od > 0) || p.od === od));
+    const hits = list.filter((p) => (!m || p.material.toLowerCase().includes(m)) && (!(od > 0) || p.od === od));
     return hits.length === 1 ? hits[0].id : '';
   };
   const setLine = (i: number, patch: Partial<LineIn>) =>
@@ -353,6 +369,22 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
         return n;
       }),
     );
+  // a new customer: a product picked for the previous one is dropped (it is not this customer's), the material / size match runs again
+  const pickCustomer = (name: string) => {
+    set('customer', name);
+    const key = name.trim().toLowerCase();
+    const list = key ? state.products.filter((p) => (p.defaultCustomer || '').trim().toLowerCase() === key) : state.products;
+    setLines((ls) => ls.map((l) => (list.some((p) => p.id === l.productId) ? l : { ...l, productId: matchProduct(l.material, l.size, list), auto: true })));
+  };
+  // pieces a weight makes, by the product's cut weight (Ø × cutting length × density) — the hint for a blank QTY
+  const estPcs = (l: LineIn) => {
+    const p = state.products.find((x) => x.id === l.productId);
+    const d = p ? findMaterial(p.material)?.density : undefined;
+    const pc = p && d ? pieceWeightKg(p.od, p.cuttingLength, d) : 0;
+    return pc > 0 && Number(l.weight) > 0 ? Math.max(1, Math.floor(Number(l.weight) / pc)) : 0;
+  };
+  // QTY (PCS) may stay blank when Cutting is ticked: the pieces are counted at Cutting (migration 99). WEIGHT (KG) is always required.
+  const qtyOptional = proc.cutting;
   const ownAvailOf = (productId: string) => {
     const product = state.products.find((p) => p.id === productId);
     if (!product) return 0;
@@ -361,15 +393,16 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
   const lineErr = (l: LineIn): string | null => {
     const q = Number(l.qty);
     if (!l.item.trim()) return 'Enter the item';
-    if (!l.productId) return 'Choose the product it is made into';
-    if (l.qty === '' || !(q > 0) || !Number.isInteger(q)) return 'Enter a whole number of pieces';
-    if (src === 'customer' && !(Number(l.weight) > 0)) return 'Enter the weight in KG';
+    if (!l.productId) return custKey && productsFor.length === 0 ? 'This customer has no products in Product Master' : 'Choose the product it is made into';
+    if (l.qty === '' ? !qtyOptional : !(q > 0) || !Number.isInteger(q)) return qtyOptional ? 'Pieces must be a whole number (or leave it blank)' : 'Enter a whole number of pieces — or tick Cutting to receive by weight only';
+    if (!(Number(l.weight) > 0)) return 'Enter the weight in KG';
     if (l.size !== '' && !(Number(l.size) > 0)) return 'Size must be above 0';
     if (src === 'own' && q > ownAvailOf(l.productId)) return `Only ${fmtNum(ownAvailOf(l.productId))} PCS in our stock`;
     return null;
   };
   const errs = lines.map(lineErr);
   const totalQty = lines.reduce((t, l) => t + (Number(l.qty) || 0), 0);
+  const blankQty = lines.some((l) => l.qty.trim() === '');
   const totalKg = Math.round(lines.reduce((t, l) => t + (Number(l.weight) || 0), 0) * 1000) / 1000;
   const valid = lines.length > 0 && errs.every((e) => !e) && anyProcess && (!can('party_names') || f.customer.trim() !== '');
   // material names already known: Material Master families and materials, and what earlier receipts used
@@ -390,13 +423,13 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
       processRates: can('sales_rates') && basis === 'process' ? processRates : undefined,
       dueDate: f.dueDate,
     };
-    const body: api.JobWorkLine[] = lines.map((l) => ({ itemName: l.item, material: l.material, sizeMm: Number(l.size) > 0 ? Number(l.size) : undefined, productId: l.productId, receivedQty: Number(l.qty), receivedWeight: Number(l.weight) > 0 ? Number(l.weight) : undefined }));
+    const body: api.JobWorkLine[] = lines.map((l) => ({ itemName: l.item, material: l.material, sizeMm: Number(l.size) > 0 ? Number(l.size) : undefined, productId: l.productId, receivedQty: l.qty.trim() === '' ? undefined : Number(l.qty), receivedWeight: Number(l.weight) > 0 ? Number(l.weight) : undefined }));
     // a typed job number only makes sense for a one-line receipt; several lines are numbered automatically
     const custom = lines.length === 1 ? doc.custom : undefined;
     const ok = await withDocNo(custom, () =>
       run((ts) => api.receiveJobWork(header, body, ts), {
         title: 'Material received',
-        message: `${lines.length} line${lines.length === 1 ? '' : 's'} · ${fmtNum(totalQty)} PCS${totalKg ? ` · ${totalKg} KG` : ''} — ${lines.length === 1 ? 'a job card was' : `${lines.length} job cards were`} created at ${first?.label}.`,
+        message: `${lines.length} line${lines.length === 1 ? '' : 's'} · ${totalKg} KG${totalQty ? ` · ${fmtNum(totalQty)} PCS` : ''}${blankQty ? ' (pieces counted at Cutting)' : ''} — ${lines.length === 1 ? 'a job card was' : `${lines.length} job cards were`} created at ${first?.label}.`,
       }),
     );
     if (ok) onClose();
@@ -429,7 +462,7 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
           </Field>
         )}
         <Field label="Customer" required={can('party_names')}>
-          <CustomerSelect value={f.customer} onChange={(name) => set('customer', name)} required={can('party_names')} />
+          <CustomerSelect value={f.customer} onChange={pickCustomer} required={can('party_names')} />
         </Field>
         <Field label="Customer Challan No.">
           <input className="input" value={f.challanNo} onChange={(e) => set('challanNo', e.target.value)} placeholder="Their delivery challan" />
@@ -440,6 +473,17 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="section-label">Items received</div>
+      {custKey && productsFor.length === 0 && (
+        <div className="callout warn" style={{ marginBottom: 10 }}>
+          No product in Product Master has <b>{f.customer}</b> as its Default Customer, so there is nothing to make it into. Set the Default Customer on the product first.
+        </div>
+      )}
+      <div className="text-xs muted" style={{ marginBottom: 8 }}>
+        {qtyOptional
+          ? 'Weight (KG) is required. Cutting is ticked, so Qty (PCS) may stay blank — the pieces are counted when the bar is cut.'
+          : 'Weight (KG) is required. Qty (PCS) is required too unless Cutting is ticked (then the pieces are counted at Cutting).'}
+        {custKey ? ` Made into lists only ${f.customer}'s products.` : ''}
+      </div>
       <datalist id="jw-items">
         {['Round Bar', 'Hex Bar', 'Square Bar', 'Flat Bar', 'Billet', 'Forged Parts', 'Machined Parts'].map((x) => <option key={x} value={x} />)}
       </datalist>
@@ -454,8 +498,10 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
               <th style={{ minWidth: 130 }}>Item *</th>
               <th style={{ minWidth: 120 }}>Material</th>
               <th style={{ width: 100 }}>Size (mm)</th>
-              <th style={{ width: 110 }} className="r">Qty (PCS) *</th>
-              <th style={{ width: 120 }} className="r">Weight (KG){src === 'customer' ? ' *' : ''}</th>
+              <th style={{ width: 110 }} className="r" title={qtyOptional ? 'Optional — the pieces are counted at Cutting' : 'Required when Cutting is not ticked'}>
+                Qty (PCS){qtyOptional ? '' : ' *'}
+              </th>
+              <th style={{ width: 120 }} className="r">Weight (KG) *</th>
               <th style={{ minWidth: 170 }}>Made into (job card) *</th>
               <th style={{ width: 40 }} />
             </tr>
@@ -467,12 +513,23 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
                 <td><input list="jw-items" value={l.item} onChange={(e) => setLine(i, { item: e.target.value })} placeholder="Round Bar" /></td>
                 <td><input list="jw-materials" value={l.material} onChange={(e) => setLine(i, { material: e.target.value })} placeholder="e.g. Brass" /></td>
                 <td><input type="number" min="0" step="any" className="right" value={l.size} onChange={(e) => setLine(i, { size: e.target.value })} placeholder="e.g. 70" /></td>
-                <td><input type="number" min="0" step="1" className="right" value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} /></td>
+                <td>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    className="right"
+                    value={l.qty}
+                    onChange={(e) => setLine(i, { qty: e.target.value })}
+                    placeholder={qtyOptional ? (estPcs(l) ? `≈ ${fmtNum(estPcs(l))}` : 'optional') : ''}
+                    title={qtyOptional && estPcs(l) ? `Left blank: about ${fmtNum(estPcs(l))} PCS by weight — the real count is entered at Cutting` : undefined}
+                  />
+                </td>
                 <td><input type="number" min="0" step="any" className="right" value={l.weight} onChange={(e) => setLine(i, { weight: e.target.value })} /></td>
                 <td>
                   <select value={l.productId} onChange={(e) => setLine(i, { productId: e.target.value, auto: false })} title="The product this line's job card makes — it gives the cutting length, die and heat-treatment settings">
-                    <option value="">Select product…</option>
-                    {state.products.map((p) => (
+                    <option value="">{custKey && productsFor.length === 0 ? 'No products for this customer' : 'Select product…'}</option>
+                    {productsFor.map((p) => (
                       <option key={p.id} value={p.id}>{p.name} · Ø{p.od}</option>
                     ))}
                   </select>
@@ -493,7 +550,7 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
                   <Plus size={14} /> Add Item
                 </button>
               </td>
-              <td className="r num strong">{fmtNum(totalQty)}</td>
+              <td className="r num strong">{totalQty ? fmtNum(totalQty) : '—'}</td>
               <td className="r num strong">{totalKg ? `${totalKg} KG` : '—'}</td>
               <td colSpan={2} className="text-xs muted">{lines.length} line{lines.length === 1 ? '' : 's'}</td>
             </tr>

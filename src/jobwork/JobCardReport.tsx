@@ -8,6 +8,7 @@ import { printSpec } from '../export/docOutput';
 import { STAGE_LABEL } from '../store/engine';
 import { useStore } from '../store/StoreContext';
 import type { ERPState, JobWork, JobWorkStage, StageRecord } from '../store/types';
+import { receivedPcsText } from './lineText';
 
 const ORDER: JobWorkStage[] = ['cutting', 'forging', 'trimming', 'heatTreatment'];
 const COUNT_LABEL = ['', 'Single process', 'Dual process', 'Triple process', 'Four processes'];
@@ -149,7 +150,7 @@ export function JobCardReport() {
                   </td>
                   <td>
                     <div className="strong">{r.product?.name ?? '—'}</div>
-                    <div className="sub">{r.w.receivedQty} PCS received</div>
+                    <div className="sub">{receivedPcsText(r.w)} received</div>
                   </td>
                   <Conf g="party_names">
                     <td>{r.job?.customer || '—'}</td>

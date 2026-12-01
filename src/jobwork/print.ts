@@ -50,7 +50,7 @@ export function jobWorkReceiptHtml(s: ERPState, w: JobWork) {
     ['Part No.', p.code],
     ...(lineText(w) ? ([['Received', `${lineText(w)}${w.receiptNo && w.receiptNo !== w.jobNo ? ` (receipt ${w.receiptNo})` : ''}`, true]] as Pair[]) : []),
     ...(w.itemDescription ? ([['Description', w.itemDescription, true]] as Pair[]) : []),
-    ['Quantity Received', `${w.receivedQty} PCS`],
+    ['Quantity Received', w.qtyEstimated ? 'By weight — pieces counted at Cutting' : `${w.receivedQty} PCS`],
     ['Weight Received', w.receivedWeight ? `${w.receivedWeight} KG` : ''],
     ['Material', w.materialSource === 'own' ? 'Our material' : "Customer's material"],
     ['Quality Check', w.qcRequired ? 'Required' : 'Not required'],

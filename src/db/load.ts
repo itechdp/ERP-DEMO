@@ -357,6 +357,7 @@ export async function loadERPState(): Promise<ERPState> {
         itemName: r.item_name ? str(r.item_name) : undefined,
         material: r.material ? str(r.material) : undefined,
         sizeMm: r.size_mm == null ? undefined : num0(r.size_mm),
+        qtyEstimated: !!r.qty_estimated,
       }),
     ),
     counters: { job: 0, dispatch: 0, lot: 0, fg: 0, seq: 0 }, // numbering is done by the database

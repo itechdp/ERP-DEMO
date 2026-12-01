@@ -58,6 +58,8 @@ export interface JobWork {
   itemName?: string; // e.g. Round Bar
   material?: string; // e.g. Brass
   sizeMm?: number;
+  /** migration 99: received by weight with QTY left blank — receivedQty is an estimate (weight ÷ cut weight per piece); Cutting records the real count */
+  qtyEstimated?: boolean;
 }
 
 /** One inward lot of raw material (round bar billets). FIFO is applied across lots of the same material + OD. */
