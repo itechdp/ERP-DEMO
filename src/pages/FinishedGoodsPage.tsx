@@ -1,11 +1,14 @@
 import { Conf, Write, searchable, searchableCol } from '../auth/access';
-import { ReturnGoodsModal } from '../components/AdjustModals';
+import { EditFinishedGoodsModal, ReturnGoodsModal } from '../components/AdjustModals';
+import * as api from '../db/api';
+import { stageDeleteReason } from '../store/deletable';
+import { RollbackMessage } from '../components/RollbackMessage';
 import { useMemo, useState } from 'react';
-import { Eye, PackageCheck, Truck, Undo2 } from 'lucide-react';
+import { Eye, PackageCheck, Pencil, Trash2, Truck, Undo2 } from 'lucide-react';
 import type { FinishedGood } from '../store/types';
 import { useStore } from '../store/StoreContext';
 import { fgAvailable, fgStatus, fgWeight, getJob, getProduct } from '../store/engine';
-import { Badge, Empty, JobLink, PageHeader, rowTone, Search, SummaryLine, FilterMenu } from '../components/ui';
+import { Badge, Empty, JobLink, PageHeader, rowTone, Search, SummaryLine, FilterMenu, Confirm } from '../components/ui';
 import { fmtDate, fmtKg, fmtNum, matches } from '../components/format';
 import { ListButtons } from '../export/docOutput';
 import { FORM_FORMATS } from '../export/xlsxSheet';
@@ -14,7 +17,9 @@ import { usePaged } from '../components/Pager';
 type Filter = 'stock' | 'dispatched' | 'all';
 
 export function FinishedGoodsPage(_props: { navigate: (r: string) => void }) {
-  const { state, openTrace, openAction } = useStore();
+  const { state, openTrace, openAction, run } = useStore();
+  const [editing, setEditing] = useState<FinishedGood | null>(null);
+  const [deleting, setDeleting] = useState<FinishedGood | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
   const [productF, setProductF] = useState('all');
@@ -204,6 +209,24 @@ export function FinishedGoodsPage(_props: { navigate: (r: string) => void }) {
                         <button className="icon-btn" style={{ display: 'inline-grid', verticalAlign: 'middle', marginLeft: 4 }} title="View traceability" onClick={() => openTrace(f.jobNo)}>
                           <Eye size={16} />
                         </button>
+                        {/* fully dispatched = history: no edit, no delete */}
+                        {fgStatus(f) !== 'Dispatched' && (
+                          <Write res="finished_goods">
+                            <button className="icon-btn" style={{ display: 'inline-grid', verticalAlign: 'middle', marginLeft: 4 }} title="Edit — correct quantity / rejection / notes" aria-label={`Edit ${f.id}`} onClick={() => setEditing(f)}>
+                              <Pencil size={16} />
+                            </button>
+                            <button
+                              className="icon-btn danger"
+                              style={{ display: 'inline-grid', verticalAlign: 'middle', marginLeft: 4 }}
+                              title={stageDeleteReason(state, 'finishedGoods', f.jobNo) ?? 'Delete this entry (the job card goes back to QC)'}
+                              aria-label={`Delete ${f.id}`}
+                              disabled={!!stageDeleteReason(state, 'finishedGoods', f.jobNo)}
+                              onClick={() => setDeleting(f)}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </Write>
+                        )}
                       </td>
                     </tr>
                   );
@@ -215,6 +238,16 @@ export function FinishedGoodsPage(_props: { navigate: (r: string) => void }) {
         )}
       </div>
       {returning && <ReturnGoodsModal fg={returning} onClose={() => setReturning(null)} />}
+      {editing && <EditFinishedGoodsModal fg={editing} onClose={() => setEditing(null)} />}
+      <Confirm
+        open={!!deleting}
+        title="Delete Finished Goods entry"
+        message={deleting ? <RollbackMessage stage="finishedGoods" jobNo={deleting.jobNo} /> : ''}
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => deleting && void run((ts) => api.rollbackStage('finishedGoods', deleting.jobNo, ts), { title: 'Finished Goods entry deleted', message: `${deleting.id} removed · ${deleting.jobNo} is back for re-processing` })}
+        onClose={() => setDeleting(null)}
+      />
     </>
   );
 }

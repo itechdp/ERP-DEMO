@@ -327,6 +327,13 @@ export const deleteProduct = (id: string) => call<null>('delete_product', { p_id
 export const deleteJob = (jobNo: string, ts?: string) => call<null>('delete_job', { p_job_no: jobNo, p_ts: ts });
 export const deleteHardnessReport = (id: string) => call<null>('delete_hardness_report', { p_id: id });
 export const deleteDispatch = (dispatchNo: string, ts?: string) => call<null>('delete_dispatch', { p_dispatch_no: dispatchNo, p_ts: ts });
+/** Delete a stage's entry and send the job card back to the stage before it, which is opened again (migration 93).
+ *  The first stage of a job card deletes the job card and returns its material. Returns the stage the job is at now, or 'deleted'. */
+export const rollbackStage = (stage: ProcessStage | 'qc' | 'finishedGoods', jobNo: string, ts?: string) =>
+  call<string>('rollback_stage', { p_stage: stage, p_job_no: jobNo, p_ts: ts });
+/** Correct a Finished Goods lot that is not fully dispatched (migration 93): accepted quantity (QC rejection follows), notes, location. */
+export const editFinishedGoods = (fgId: string, i: { accepted: number; rejectionReason: string; remarks: string; inspector: string; location: string }, ts?: string) =>
+  call<null>('edit_finished_goods', { p_fg_id: fgId, p_accepted: i.accepted, p_rejection_reason: i.rejectionReason, p_remarks: i.remarks, p_inspector: i.inspector, p_location: i.location, p_ts: ts });
 
 // ------------------------------------------------------------ job work ---
 export interface JobWorkInput {

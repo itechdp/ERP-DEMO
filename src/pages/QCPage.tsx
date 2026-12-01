@@ -1,14 +1,16 @@
 import * as api from '../db/api';
 import { searchable, Write, Conf, searchableCol } from '../auth/access';
 import { useMemo, useState } from 'react';
-import { ClipboardCheck, Eye, PackageCheck, ShieldCheck, Wrench } from 'lucide-react';
+import { ClipboardCheck, Eye, PackageCheck, ShieldCheck, Trash2, Wrench } from 'lucide-react';
+import { jobFullyDispatched, rollbackTarget, stageDeleteReason } from '../store/deletable';
+import { RollbackMessage } from '../components/RollbackMessage';
 import { ReworkModal } from '../components/AdjustModals';
 import type { QCRecord } from '../store/types';
 import { HardnessRegister } from './HardnessPage';
 import { DimensionTab } from '../dimension/DimensionTab';
 import { useStore } from '../store/StoreContext';
-import { getJob, getProduct } from '../store/engine';
-import { Badge, Empty, Field, InlineQty, JobLink, Modal, NumInput, PageHeader, QtyFlow, rowTone, Search, SummaryLine, Tabs, FilterMenu } from '../components/ui';
+import { getJob, getProduct, STAGE_LABEL } from '../store/engine';
+import { Badge, Empty, Field, InlineQty, JobLink, Modal, NumInput, PageHeader, QtyFlow, rowTone, Search, SummaryLine, Tabs, FilterMenu, Confirm } from '../components/ui';
 import { tsFor } from '../components/NewJobModal';
 import { fmtNum, matches, todayISO } from '../components/format';
 import { useProductFlows } from '../products/flow';
@@ -20,7 +22,8 @@ import { usePaged } from '../components/Pager';
 type Filter = 'QC Pending' | 'inspected' | 'Rejections' | 'all';
 
 export function QCPage() {
-  const { state, openTrace, openAction } = useStore();
+  const { state, openTrace, openAction, run } = useStore();
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [view0, setView] = useState<'register' | 'hardness' | 'dimension'>('register');
   const ta = useTabAccess('qc', ['register', 'hardness', 'dimension'] as const);
   const view = ta.pick(view0);
@@ -56,6 +59,19 @@ export function QCPage() {
   return (
     <>
       {rework && <ReworkModal rec={rework} onClose={() => setRework(null)} />}
+      <Confirm
+        open={!!deleting}
+        title="Delete QC entry"
+        message={deleting ? <RollbackMessage stage="qc" jobNo={deleting} /> : ''}
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => {
+          if (!deleting) return;
+          const back = rollbackTarget(state, 'qc', deleting);
+          void run((ts) => api.rollbackStage('qc', deleting, ts), { title: back ? 'QC entry deleted' : 'Job card deleted', message: back ? `${deleting} is back at ${STAGE_LABEL[back]}` : deleting });
+        }}
+        onClose={() => setDeleting(null)}
+      />
       <PageHeader
         eyebrow="Workflow · Step 8 of 10"
         title="Quality Control"
@@ -187,6 +203,23 @@ export function QCPage() {
                         >
                           <Eye size={16} />
                         </button>
+                        {!jobFullyDispatched(state, r.jobNo) && (
+                          <Write res="qc">
+                            <button
+                              className="icon-btn danger"
+                              style={{ display: 'inline-grid', verticalAlign: 'middle' }}
+                              title={stageDeleteReason(state, 'qc', r.jobNo) ?? 'Delete this QC entry (the job card goes back to the stage before)'}
+                              aria-label={`Delete QC entry of ${r.jobNo}`}
+                              disabled={!!stageDeleteReason(state, 'qc', r.jobNo)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleting(r.jobNo);
+                              }}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </Write>
+                        )}
                       </td>
                     </tr>
                   );

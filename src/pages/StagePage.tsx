@@ -3,12 +3,13 @@ import { searchable, canSee, Write, Conf, searchableCol } from '../auth/access';
 import { useMemo, useState } from 'react';
 import { CheckCircle2, Eye, Pencil, Play, Plus, Waypoints, Trash2 } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
-import { jobDeleteReason } from '../store/deletable';
+import { jobFullyDispatched, rollbackTarget, stageDeleteReason } from '../store/deletable';
 import { getJob, getProduct, parseMaterialKey, PROCESS_STAGES, STAGE_LABEL, stageRecords } from '../store/engine';
 import type { ProcessStage, StageRecord } from '../store/types';
 import { Badge, Empty, Field, FLOW_STEPS, InlineQty, JobLink, Modal, NumInput, PageHeader, QtyFlow, rowTone, Search, SummaryLine, FilterMenu, Confirm } from '../components/ui';
 import { FifoPreview, rawStockOf, tsFor } from '../components/NewJobModal';
 import { nextStep } from '../components/workflow';
+import { RollbackMessage } from '../components/RollbackMessage';
 import { fmtKg, fmtNum, heatTempText, matches, todayISO } from '../components/format';
 import { usePlan } from '../planning/usePlan';
 import { useFurnaces } from '../furnaces/service';
@@ -184,7 +185,7 @@ export function StagePage({ stage }: { stage: ProcessStage }) {
               </thead>
               <tbody>
                 {pg.rows.map((r) => (
-                  <Row key={r.id} r={r} approval={plan.find(r.jobNo, stage)} block={r.status === 'Pending' ? blockOf(r.jobNo, stage) : null} onProcess={() => openAction({ kind: 'stage', stage, jobNo: r.jobNo })} onEdit={() => openAction({ kind: 'stage', stage, jobNo: r.jobNo, edit: true })} deleteReason={jobDeleteReason(state, r.jobNo)} onDelete={() => setDeleting(r.jobNo)} />
+                  <Row key={r.id} r={r} approval={plan.find(r.jobNo, stage)} block={r.status === 'Pending' ? blockOf(r.jobNo, stage) : null} onProcess={() => openAction({ kind: 'stage', stage, jobNo: r.jobNo })} onEdit={() => openAction({ kind: 'stage', stage, jobNo: r.jobNo, edit: true })} locked={jobFullyDispatched(state, r.jobNo)} deleteReason={stageDeleteReason(state, stage, r.jobNo)} onDelete={() => setDeleting(r.jobNo)} />
                 ))}
               </tbody>
             </table>
@@ -196,11 +197,15 @@ export function StagePage({ stage }: { stage: ProcessStage }) {
       {upstream.length > 0 && <UpstreamJobs jobNos={upstream.map((j) => j.jobNo)} />}
       <Confirm
         open={!!deleting}
-        title="Delete job card"
-        message={deleting ? `Delete job card ${deleting}? It has not started in production, so nothing has been issued or entered against it.` : ''}
+        title={deleting && rollbackTarget(state, stage, deleting) ? `Delete ${STAGE_LABEL[stage]} entry` : 'Delete job card'}
+        message={deleting ? <RollbackMessage stage={stage} jobNo={deleting} /> : ''}
         confirmLabel="Delete"
         tone="danger"
-        onConfirm={() => deleting && void run((ts) => api.deleteJob(deleting, ts), { title: 'Job card deleted', message: deleting })}
+        onConfirm={() => {
+          if (!deleting) return;
+          const back = rollbackTarget(state, stage, deleting);
+          void run((ts) => api.rollbackStage(stage, deleting, ts), { title: back ? `${STAGE_LABEL[stage]} entry deleted` : 'Job card deleted', message: back ? `${deleting} is back at ${STAGE_LABEL[back]}` : deleting });
+        }}
         onClose={() => setDeleting(null)}
       />
 
@@ -211,7 +216,7 @@ export function StagePage({ stage }: { stage: ProcessStage }) {
 /** the page whose Write access a stage needs */
 const STAGE_RES: Record<ProcessStage, string> = { cutting: 'cutting', forging: 'forging', trimming: 'trimming', heatTreatment: 'heat_treatment', cnc: 'cnc', vmc: 'vmc' };
 
-function Row({ r, approval, block, onProcess, onEdit, deleteReason, onDelete }: { r: StageRecord; approval?: { rank: number }; block: Block; onProcess: () => void; onEdit: () => void; deleteReason: string | null; onDelete: () => void }) {
+function Row({ r, approval, block, onProcess, onEdit, locked, deleteReason, onDelete }: { r: StageRecord; approval?: { rank: number }; block: Block; onProcess: () => void; onEdit: () => void; locked: boolean; deleteReason: string | null; onDelete: () => void }) {
   const { state, openTrace, toast } = useStore();
   const job = getJob(state, r.jobNo);
   const p = getProduct(state, job.productId);
@@ -287,7 +292,7 @@ function Row({ r, approval, block, onProcess, onEdit, deleteReason, onDelete }: 
           >
             <Eye size={16} />
           </button>
-          {r.status === 'Completed' && !r.params.skipped && r.output > 0 && (
+          {r.status === 'Completed' && !r.params.skipped && r.output > 0 && !locked && (
             <Write res={STAGE_RES[r.stage]}>
               <button
                 className="icon-btn"
@@ -302,10 +307,10 @@ function Row({ r, approval, block, onProcess, onEdit, deleteReason, onDelete }: 
               </button>
             </Write>
           )}
-          <Write res="cutting">
+          {!locked && <Write res={STAGE_RES[r.stage]}>
             <button
               className="icon-btn danger"
-              title={deleteReason ?? 'Delete job card'}
+              title={deleteReason ?? 'Delete this entry (the job card goes back to the stage before)'}
               aria-label={`Delete ${r.jobNo}`}
               disabled={!!deleteReason}
               onClick={(e) => {
@@ -315,7 +320,7 @@ function Row({ r, approval, block, onProcess, onEdit, deleteReason, onDelete }: 
             >
               <Trash2 size={16} />
             </button>
-          </Write>
+          </Write>}
         </div>
       </td>
     </tr>
