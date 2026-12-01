@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ClipboardCheck, Eye, Pencil, Plus, Printer, RefreshCw, Send, Trash2, XCircle } from 'lucide-react';
 import { Write, useAccess } from '../auth/access';
 import { Badge, Empty, JobLink, Field, FilterMenu, Modal, PageFormCtx, PageHeader, Search } from '../components/ui';
@@ -16,7 +16,7 @@ import { DocNoField, useDocNo } from '../components/DocNoField';
 import { fetchOrder, saveOrder, setOrderStatus, type OrderHeaderInput } from './service';
 import { ORDER_NEXT, UOMS, type OrderLine, type OrderRow } from './types';
 import { DocButtons } from '../export/docOutput';
-import { OrderItemsCell } from './OrderItems';
+import { OrderItemsSummary, OrderItemsTable } from './OrderItems';
 import * as docs from '../export/documents';
 import { usePaged } from '../components/Pager';
 
@@ -36,7 +36,16 @@ async function printFromList(o: OrderRow, toast: (t: { kind: 'success' | 'error'
 export function SalesOrderPage({ query, navigate }: { query?: URLSearchParams; navigate: (r: string) => void }) {
   const { orders, loading, error, reload } = useOrders();
   const { can, canWrite } = useAccess();
-  const { toast } = useStore();
+  const { toast, openAction } = useStore();
+  // orders whose item table is open under their row
+  const [openItems, setOpenItems] = useState<Set<number>>(() => new Set());
+  const toggleItems = (id: number) =>
+    setOpenItems((cur) => {
+      const n = new Set(cur);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
   const [selected, setSelected] = useState<number | null>(Number(query?.get('id')) || null);
   const [step, setStep] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(query?.get('new') === '1');
@@ -107,14 +116,17 @@ export function SalesOrderPage({ query, navigate }: { query?: URLSearchParams; n
                 </tr>
               </thead>
               <tbody>
-                {pg.rows.map((o) => (
-                  <tr key={o.id}>
+                {pg.rows.map((o) => {
+                  const isOpen = openItems.has(o.id) && o.items.length > 0;
+                  return (
+                  <Fragment key={o.id}>
+                  <tr className={isOpen ? 'so-row-open' : undefined}>
                     <td className="strong"><button className="link-btn" style={{ fontWeight: 600 }} onClick={() => setSelected(o.id)}>{o.soNo}</button></td>
                     <td className="muted nowrap">{fmtDate(o.soDate)}</td>
                     {can('party_names') && <td className="strong">{o.customer || '—'}</td>}
                     <td>
-                      <OrderItemsCell order={o} />
-                      <div className="text-xs muted">Total qty {fmtNum(o.totalQty)}</div>
+                      <OrderItemsSummary order={o} open={isOpen} onToggle={() => toggleItems(o.id)} />
+                      <div className="text-xs muted" style={{ marginTop: 4 }}>Total qty {fmtNum(o.totalQty)}</div>
                     </td>
                     <td className="mono">{o.quotationNo || '—'}</td>
                     <td className="muted nowrap">{fmtDate(o.deliveryDate ?? undefined)}</td>
@@ -137,7 +149,19 @@ export function SalesOrderPage({ query, navigate }: { query?: URLSearchParams; n
                       </div>
                     </td>
                   </tr>
-                ))}
+                  {isOpen && (
+                    <tr className="so-items-row">
+                      <td colSpan={7 + (can('party_names') ? 1 : 0) + (can('sales_rates') ? 1 : 0)}>
+                        <OrderItemsTable
+                          order={o}
+                          onSend={['Confirmed', 'In Production'].includes(o.status) ? (it) => openAction({ kind: 'newJob', soNo: o.soNo, soItemId: it.id }) : undefined}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
+                  );
+                })}
               </tbody>
             </table>
             {pg.pager}

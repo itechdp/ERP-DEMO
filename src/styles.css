@@ -1737,3 +1737,26 @@ body[data-busy] .tbl .icon-btn, body[data-busy] .icon-actions .icon-btn { opacit
 .mw-hist-open .t { font-size: 12.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mw-hist-open .r { font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
 @media (max-width: 560px) { .mw-head, .mw-shapes2 { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- order items in order lists (Dashboard → Pending Sales Orders, Sales Order list): compact cell + item table under the row ---- */
+.clamp-1, .clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.clamp-1 { -webkit-line-clamp: 1; line-clamp: 1; }
+.clamp-2 { -webkit-line-clamp: 2; line-clamp: 2; }
+.so-item-one { max-width: 320px; }
+.so-items-btn { display: flex; align-items: flex-start; gap: 6px; width: 100%; max-width: 320px; padding: 6px 8px; margin: -6px -8px;
+  background: none; border: 1px solid transparent; border-radius: 8px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.so-items-btn > svg { flex: none; margin-top: 3px; color: var(--primary); }
+.so-items-btn:hover { background: var(--primary-50); border-color: var(--primary-100); }
+.so-items-btn.on { background: var(--primary-50); border-color: var(--primary-100); }
+.so-items-text { display: grid; gap: 4px; min-width: 0; }
+.so-items-head { display: flex; align-items: center; gap: 8px; }
+.so-items-count { background: var(--primary-50); color: var(--primary-ink); }
+.so-items-first { font-weight: 600; font-size: 13px; }
+.tbl tbody tr.so-items-row > td, .tbl tbody tr.so-items-row:hover > td { background: var(--surface-2); padding: 0 16px 16px; }
+.tbl tbody tr.so-row-open > td { border-bottom-color: transparent; background: var(--surface-2); }
+.so-items-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: auto; }
+.so-items-tbl th { background: var(--surface-3); border-top: 0; font-size: 11px; padding-top: 9px; padding-bottom: 9px; }
+.so-items-tbl td { padding-top: 9px; padding-bottom: 9px; font-size: 13px; }
+.so-items-tbl tbody tr:hover td { background: var(--surface-2); }
+.so-items-tbl tr.is-sent td { color: var(--text-3); }
+.so-items-tbl tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: var(--surface-2); }
