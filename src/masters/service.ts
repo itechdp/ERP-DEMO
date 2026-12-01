@@ -42,3 +42,10 @@ export async function deleteMaterial(name: string) {
 export async function saveMasterName(kind: 'machine' | 'operator' | 'inspector', id: number | null, name: string, stage: string | null, active: boolean) {
   fail((await supabase.rpc('save_master_name', { p_kind: kind, p_id: id, p_name: name, p_stage: stage, p_active: active })).error);
 }
+
+/** Delete a customer (migration 95). The database refuses — with a message saying what uses it — while any document still points to it. */
+export async function deleteCustomer(id: number): Promise<string> {
+  const { data, error } = await supabase.rpc('delete_customer', { p_id: id });
+  if (error) throw new Error(/delete_customer|schema cache|does not exist/i.test(error.message) ? 'Deleting customers is not set up in the database yet. Run migration 95 (95_delete_customer_supplier.sql) in the Supabase SQL editor.' : dbMessage(error));
+  return String(data ?? '');
+}

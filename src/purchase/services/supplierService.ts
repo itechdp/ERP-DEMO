@@ -54,3 +54,10 @@ export async function saveSupplier(supplier: Partial<Supplier>): Promise<number>
   if (error) throw new Error(dbMessage(error));
   return Number(data?.id);
 }
+
+/** Delete a supplier (migration 95). The database refuses — with a message saying what uses it — while any document still points to it. */
+export async function deleteSupplier(id: number): Promise<string> {
+  const { data, error } = await supabase.rpc('delete_supplier', { p_id: id });
+  if (error) throw new Error(/delete_supplier|schema cache|does not exist/i.test(error.message) ? 'Deleting suppliers is not set up in the database yet. Run migration 95 (95_delete_customer_supplier.sql) in the Supabase SQL editor.' : dbMessage(error));
+  return String(data ?? '');
+}

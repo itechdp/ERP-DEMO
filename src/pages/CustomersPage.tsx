@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Pencil, Plus, Users } from 'lucide-react';
+import { Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { Write } from '../auth/access';
-import { Empty, Field, Modal, PageHeader, Search } from '../components/ui';
-import { saveCustomer } from '../masters/service';
+import { Confirm, Empty, Field, Modal, PageHeader, Search } from '../components/ui';
+import { deleteCustomer, saveCustomer } from '../masters/service';
 import type { Customer } from '../masters/types';
 import { useStore } from '../store/StoreContext';
 import { matches } from '../components/format';
@@ -18,12 +18,24 @@ export function CustomersPage() {
   const [q, setQ] = useState('');
   const [show, setShow] = useState<'active' | 'all'>('active');
   const [editing, setEditing] = useState<Customer | null>(null);
+  const [deleting, setDeleting] = useState<Customer | null>(null);
   const list = masters.customerList;
   const shown = useMemo(
     () => list.filter((c) => (show === 'all' ? true : c.active)).filter((c) => matches(q, c.name, c.code, c.contact, c.phone, c.email, c.city, c.gstin)),
     [list, q, show],
   );
   const pg = usePaged(shown, shown.length);
+
+  // the database refuses (with what still uses it) when a document points to this customer — shown as the error toast
+  const remove = async (c: Customer) => {
+    try {
+      await deleteCustomer(c.id);
+      await refresh();
+      toast({ kind: 'success', title: 'Customer deleted', message: c.name });
+    } catch (e) {
+      toast({ kind: 'error', title: `Could not delete ${c.name}`, message: e instanceof Error ? e.message : String(e) });
+    }
+  };
 
   const add = (
     <Write res="customers">
@@ -80,6 +92,9 @@ export function CustomersPage() {
                           <button className="icon-btn" title="Edit" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
                             <Pencil size={17} />
                           </button>
+                          <button className="icon-btn danger" title="Delete" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}>
+                            <Trash2 size={17} />
+                          </button>
                         </Write>
                       </td>
                     </tr>
@@ -91,6 +106,15 @@ export function CustomersPage() {
           </>
         )}
       </div>
+      <Confirm
+        open={!!deleting}
+        title="Delete customer"
+        message={deleting ? <>Are you sure you want to delete <b>{deleting.name}</b>? This cannot be undone. A customer that is used on quotations, orders, job cards, dispatches or other documents is not deleted — switch it off instead.</> : ''}
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => deleting && void remove(deleting)}
+        onClose={() => setDeleting(null)}
+      />
       {editing && (
         <CustomerModal
           customer={editing}

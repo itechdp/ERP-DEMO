@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Building2, Pencil, Plus } from 'lucide-react';
+import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Write } from '../../auth/access';
-import { Badge, Empty, Field, FilterMenu, Modal, PageHeader, Search } from '../../components/ui';
+import { Badge, Confirm, Empty, Field, FilterMenu, Modal, PageHeader, Search } from '../../components/ui';
 import { matches } from '../../components/format';
 import { useStore } from '../../store/StoreContext';
 import { useSuppliers } from '../hooks/usePurchase';
-import { saveSupplier } from '../services/supplierService';
+import { deleteSupplier, saveSupplier } from '../services/supplierService';
 import type { Supplier } from '../types';
 import { ListButtons } from '../../export/docOutput';
 import { FORM_FORMATS } from '../../export/xlsxSheet';
@@ -18,6 +18,7 @@ export function SupplierMasterPage() {
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState<Supplier | null>(null);
   const { toast } = useStore();
 
   // Form state
@@ -71,6 +72,17 @@ export function SupplierMasterPage() {
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  // the database refuses (with what still uses it) when a document points to this supplier — shown as the error toast
+  const remove = async (s: Supplier) => {
+    try {
+      await deleteSupplier(s.id);
+      toast({ kind: 'success', title: 'Supplier deleted', message: s.name });
+      void reload();
+    } catch (e) {
+      toast({ kind: 'error', title: `Could not delete ${s.name}`, message: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -194,6 +206,14 @@ export function SupplierMasterPage() {
                               >
                                 <Pencil size={16} />
                               </button>
+                              <button
+                                className="icon-btn danger"
+                                title="Delete Supplier"
+                                aria-label={`Delete ${s.name}`}
+                                onClick={() => setDeleting(s)}
+                              >
+                                <Trash2 size={16} />
+                              </button>
                             </Write>
                           </div>
                         </td>
@@ -207,6 +227,16 @@ export function SupplierMasterPage() {
           </>
         )}
       </div>
+
+      <Confirm
+        open={!!deleting}
+        title="Delete supplier"
+        message={deleting ? <>Are you sure you want to delete <b>{deleting.name}</b>? This cannot be undone. A supplier that is used on purchase orders, RFQs, invoices, raw material lots or other documents is not deleted — make it inactive instead.</> : ''}
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => deleting && void remove(deleting)}
+        onClose={() => setDeleting(null)}
+      />
 
       <Modal
         open={modalOpen}
