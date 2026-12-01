@@ -1,7 +1,7 @@
 import * as api from '../db/api';
 import { Conf, searchable, useAccess, canSee, Write, searchableCol } from '../auth/access';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownToLine, Boxes, Eye, Layers, PackagePlus, PackageX, Pencil, Send, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, Boxes, Eye, Layers, MapPin, PackagePlus, PackageX, Pencil, Send, ShieldCheck, Trash2 } from 'lucide-react';
 import type { RawMaterialLot } from '../store/types';
 import { lotDeleteReason } from '../store/deletable';
 import { useStore } from '../store/StoreContext';
@@ -29,6 +29,7 @@ export function RawInventoryPage() {
   const [deleting, setDeleting] = useState<RawMaterialLot | null>(null);
   const [qcLot, setQcLot] = useState<RawMaterialLot | null>(null);
   const [adjusting, setAdjusting] = useState<RawMaterialLot | null>(null);
+  const [locating, setLocating] = useState<RawMaterialLot | null>(null);
   const { canWrite } = useAccess();
   const canQc = canWrite('raw_inventory') || canWrite('qc');
   // #/raw-inventory?lot=RM-2026-001 opens the inward register filtered to that lot
@@ -83,7 +84,7 @@ export function RawInventoryPage() {
   const stockRows = lots
     .filter((l) => !matF || materialKey(l.material, l.od) === matF)
     .filter((l) => !statF || lotStatus(l) === statF)
-    .filter((l) => matches(q, l.id, l.material, l.materialType, searchable(l.supplier), searchableCol(l.heatNo, 'raw.heat_no'), `${l.od}`))
+    .filter((l) => matches(q, l.id, l.material, l.materialType, searchable(l.supplier), searchableCol(l.heatNo, 'raw.heat_no'), `${l.od}`, lotLocationText(l)))
     .slice()
     .sort((a, b) => a.inwardDate.localeCompare(b.inwardDate) || a.id.localeCompare(b.id));
   const pg = usePaged(stockRows, stockRows.length);
@@ -217,7 +218,7 @@ export function RawInventoryPage() {
                     <th className="r">Inward Weight</th>
                     <th className="r">Available Weight</th>
                     <th className="r">Available Bars</th>
-                    <th>Rack / Floor</th>
+                    <th>Location</th>
                     <th>Status</th>
                     <th className="act">Actions</th>
                   </tr>
@@ -279,6 +280,9 @@ export function RawInventoryPage() {
                             </button>
                           )}
                           <Write res="raw_inventory">
+                            <button className="icon-btn" title="Edit location — Rack / Floor" aria-label={`Edit location ${l.id}`} onClick={() => setLocating(l)}>
+                              <MapPin size={16} />
+                            </button>
                             <button className="icon-btn" title="Adjust stock: count difference, scrap, return to supplier" aria-label={`Adjust ${l.id}`} disabled={l.availableQty <= 0} onClick={() => setAdjusting(l)}>
                               <PackageX size={16} />
                             </button>
@@ -415,6 +419,7 @@ export function RawInventoryPage() {
       </div>
       {qcLot && <LotQcModal lot={qcLot} onClose={() => setQcLot(null)} />}
       {adjusting && <RawAdjustModal lot={adjusting} onClose={() => setAdjusting(null)} />}
+      {locating && <LotLocationModal lot={locating} onClose={() => setLocating(null)} />}
       <Confirm
         open={!!deleting}
         title="Delete raw material inward"
@@ -670,10 +675,10 @@ const RACKS = ['Rack 1', 'Rack 2', 'Rack 3'];
 const FLOORS = ['Floor 1', 'Floor 2', 'Floor 3'];
 
 /** Rack / Floor picker (optional); a value saved earlier that is not in the list is kept as an option */
-function LocationSelect({ value, onChange, options, compact, disabled }: { value: string; onChange: (v: string) => void; options: string[]; compact?: boolean; disabled?: boolean }) {
+function LocationSelect({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: string[] }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} style={compact ? { minWidth: 92, padding: '4px 6px', fontSize: 12.5 } : undefined}>
-      <option value="">{compact ? '—' : 'Not set'}</option>
+    <select value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Not set</option>
       {[...new Set([...options, ...(value ? [value] : [])])].map((o) => (
         <option key={o} value={o}>
           {o}
@@ -683,16 +688,58 @@ function LocationSelect({ value, onChange, options, compact, disabled }: { value
   );
 }
 
-/** Raw Material Stock → Rack / Floor of a lot, changed right in the table (Write on Raw Inventory) */
+/** "Rack 1 — Floor 2", one part only, or empty */
+export const lotLocationText = (l: { rack?: string; floor?: string }) => [l.rack, l.floor].filter(Boolean).join(' — ');
+
+/** Raw Material Stock → where a lot is stored, shown as "Rack 1 — Floor 2" */
 function LotLocation({ lot }: { lot: RawMaterialLot }) {
+  const text = lotLocationText(lot);
+  return text ? (
+    <span className="chip nowrap">
+      <MapPin size={12} style={{ verticalAlign: '-2px', marginRight: 3 }} />
+      {text}
+    </span>
+  ) : (
+    <span className="muted">Not set</span>
+  );
+}
+
+/** Raw Material Stock → Edit Location: change (or clear) a lot's Rack and Floor / Step at any time, also after it is partly used */
+function LotLocationModal({ lot, onClose }: { lot: RawMaterialLot; onClose: () => void }) {
   const { run, busy } = useStore();
-  const { canWrite } = useAccess();
-  if (!canWrite('raw_inventory')) return <span className="nowrap">{[lot.rack, lot.floor].filter(Boolean).join(' · ') || <span className="muted">—</span>}</span>;
-  const save = (rack: string, floor: string) => void run(() => api.setLotLocation(lot.id, rack, floor), { title: 'Location saved', message: `${lot.id} · ${[rack, floor].filter(Boolean).join(' · ') || 'not set'}` });
+  const [rack, setRack] = useState(lot.rack ?? '');
+  const [floor, setFloor] = useState(lot.floor ?? '');
+  const changed = rack !== (lot.rack ?? '') || floor !== (lot.floor ?? '');
+  const submit = async () => {
+    if (await run(() => api.setLotLocation(lot.id, rack, floor), { title: 'Location saved', message: `${lot.id} · ${lotLocationText({ rack, floor }) || 'not set'}` })) onClose();
+  };
   return (
-    <div style={{ display: 'flex', gap: 4 }}>
-      <LocationSelect compact disabled={busy} value={lot.rack ?? ''} onChange={(v) => save(v, lot.floor ?? '')} options={RACKS} />
-      <LocationSelect compact disabled={busy} value={lot.floor ?? ''} onChange={(v) => save(lot.rack ?? '', v)} options={FLOORS} />
-    </div>
+    <Modal
+      dialog
+      open
+      onClose={onClose}
+      icon={MapPin}
+      title={`Edit location — ${lot.id}`}
+      subtitle={`${lot.material} · OD ${lot.od} mm · ${fmtKg(lotAvailableWeight(lot))} in stock`}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" disabled={!changed || busy} onClick={submit}>
+            Save location
+          </button>
+        </>
+      }
+    >
+      <div className="form-grid">
+        <Field label="Rack" hint="Optional">
+          <LocationSelect value={rack} onChange={setRack} options={RACKS} />
+        </Field>
+        <Field label="Floor / Step" hint="Optional">
+          <LocationSelect value={floor} onChange={setFloor} options={FLOORS} />
+        </Field>
+      </div>
+    </Modal>
   );
 }
