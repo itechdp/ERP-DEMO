@@ -356,8 +356,9 @@ const BASE_RESOURCES: AppResourceDefinition[] = [
     label: 'Finished Goods Inventory',
     section: 'Workflow',
     sort: 90,
-    writable: false,
-    defaultLevels: { operator: 'read', qc: 'read' },
+    // editable since migration 93/96: Edit (qty / rejection / notes) and Delete (back to QC) on lots not fully dispatched
+    writable: true,
+    defaultLevels: { operator: 'read', qc: 'write' },
   },
   {
     key: 'dispatch',
