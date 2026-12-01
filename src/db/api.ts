@@ -63,6 +63,33 @@ export const createJob = async (i: JobInput, ts?: string) => {
   return jobNo;
 };
 
+/** New Job Card that takes its raw material at once (migration 94): Total Weight (KG) from the lots' weight, and ONLY the Round Bars
+ *  Consumed from the bar count. The only stock check is the weight. A product that starts after Cutting takes parts instead. */
+export const createJobWithStock = async (i: JobInput & { weightKg: number; bars: number }, ts?: string) => {
+  const { material, od } = parseMaterialKey(i.materialKey);
+  const jobNo = await call<string>('create_job_with_stock', {
+    p_product_id: i.productId,
+    p_planned_qty: i.plannedQty,
+    p_material: material,
+    p_od: od,
+    p_weight: i.weightKg,
+    p_bars: i.bars,
+    p_cutting_length: i.cuttingLength,
+    p_customer: emptyToNull(i.customer),
+    p_due_date: i.dueDate || null,
+    p_priority: i.priority ?? 'Normal',
+    p_piece_weight_g: i.pieceWeightG ?? null,
+    p_die_no: emptyToNull(i.dieNo),
+    p_machine_no: emptyToNull(i.machineNo),
+    p_ts: ts,
+  });
+  if (i.salesOrderNo) await call<void>('set_job_sales_order', { p_job_no: jobNo, p_so_no: i.salesOrderNo });
+  return jobNo;
+};
+
+/** where a raw-material lot is stored: Rack / Floor (migration 94; empty = not set) */
+export const setLotLocation = (lotId: string, rack: string, floor: string) => call<null>('set_lot_location', { p_lot_id: lotId, p_rack: rack, p_floor: floor });
+
 /** the bars / pieces a new job card plans to use for Cutting (migration 87); the Cutting form starts with them */
 export const setCuttingBars = (jobNo: string, bars: number) => call<void>('set_cutting_bars', { p_job_no: jobNo, p_bars: bars });
 

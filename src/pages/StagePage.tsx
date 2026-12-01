@@ -227,7 +227,7 @@ function Row({ r, approval, block, onProcess, onEdit, locked, deleteReason, onDe
   const barLeft = state.rawMaterials.filter((l) => `${l.material}|${l.od}` === job.materialKey).reduce((t, l) => t + l.availableQty, 0);
   // bars are counted on their own (migration 87): compare with the bars this job card plans to use, not with the pieces to cut
   const barsNeeded = r.params.barsPlanned !== undefined ? Number(r.params.barsPlanned) : 0;
-  const stockChip = r.stage === 'cutting' && r.status === 'Pending' && ownBar ? (barLeft <= 0 ? ['chip chip-hot', 'Not in stock'] : barLeft < barsNeeded ? ['chip chip-wait', `Low in stock (${fmtNum(barLeft)} bars)`] : null) : null;
+  const stockChip = r.stage === 'cutting' && r.status === 'Pending' && ownBar && job.issues.length === 0 ? (barLeft <= 0 ? ['chip chip-hot', 'Not in stock'] : barLeft < barsNeeded ? ['chip chip-wait', `Low in stock (${fmtNum(barLeft)} bars)`] : null) : null;
   const act = () => {
     if (!canAct) return;
     if (block) return toast({ kind: 'info', title: block === 'approval' ? 'Not approved to start yet' : 'No furnace yet', message: block === 'approval' ? `${r.jobNo} must be approved in Heat Treatment Planning (with its rank) before ${STAGE_LABEL[r.stage]} can start.` : `${r.jobNo} needs a furnace: assign one in Heat Treatment Planning (on hold until one is free).` });
@@ -342,8 +342,13 @@ export function StageModal({ stage, jobNo, edit = false, onClose }: { stage: Pro
   const [rejection, setRejection] = useState(edit && rec ? String(rec.loss) : '0');
   // Cutting: the OK quantity is typed freely (more or less than the job card's quantity); bars and weight are entered on their own
   const [okTyped, setOkTyped] = useState(String((edit ? rec?.output : rec?.input) ?? 0));
-  const [bars, setBars] = useState(rec?.params.barsPlanned !== undefined ? String(rec.params.barsPlanned) : '');
-  const [weightTyped, setWeightTyped] = useState<string | null>(null);
+  // stock the job card already took when it was made (migration 94): Cutting starts with it and only the difference moves
+  const jobNow = state.jobs.find((j) => j.jobNo === jobNo);
+  const takenBars = jobNow?.issues.reduce((t, i) => t + i.qty, 0) ?? 0;
+  const takenKg = Math.round((jobNow?.issues.reduce((t, i) => t + i.weight, 0) ?? 0) * 1000) / 1000;
+  const taken = takenBars > 0 || takenKg > 0;
+  const [bars, setBars] = useState(taken ? String(takenBars) : rec?.params.barsPlanned !== undefined ? String(rec.params.barsPlanned) : '');
+  const [weightTyped, setWeightTyped] = useState<string | null>(taken ? String(takenKg) : null);
   // Checked By: one or more supervisors, picked the same way as Manpower; saved as "Name, Name" (optional)
   const [checkedBy, setCheckedBy] = useState<string[]>(() => splitNames(rec?.operator));
   // who did the work (Cutting / Trimming: "Manpower", Forging: "Forger") — any number of names from Settings → Plant Staff, picked by
@@ -377,8 +382,11 @@ export function StageModal({ stage, jobNo, edit = false, onClose }: { stage: Pro
   const autoKg = job.pieceWeightG && inN > 0 ? Math.round(inN * job.pieceWeightG) / 1000 : 0;
   const weight = weightTyped ?? (autoKg ? String(autoKg) : '');
   const wN = Number(weight);
-  const errBars = !issuing ? null : bars.trim() === '' ? 'Enter the bars used (0 if none)' : !(barsN >= 0) || !Number.isInteger(barsN) ? 'Whole number' : barsN > raw.bars ? `Only ${fmtNum(raw.bars)} bars in stock` : null;
-  const errW = !issuing ? null : !(wN > 0) ? 'Enter the weight cut' : wN > raw.kg + 0.0005 ? `Only ${fmtKg(raw.kg)} in stock` : null;
+  // what this job can use: what is in stock plus what it already holds
+  const errBars = !issuing ? null : bars.trim() === '' ? 'Enter the bars used (0 if none)' : !(barsN >= 0) || !Number.isInteger(barsN) ? 'Whole number' : barsN > raw.bars + takenBars ? `Only ${fmtNum(raw.bars + takenBars)} bars available` : null;
+  const errW = !issuing ? null : !(wN > 0) ? 'Enter the weight cut' : wN > raw.kg + takenKg + 0.0005 ? `Only ${fmtKg(raw.kg + takenKg)} available` : null;
+  const moreBars = Math.max(0, (Number.isFinite(barsN) ? barsN : 0) - takenBars);
+  const moreKg = Math.max(0, Math.round(((Number.isFinite(wN) ? wN : 0) - takenKg) * 1000) / 1000);
 
   const errOk = editableInput ? (okTyped.trim() === '' || !(okN >= 0) || !Number.isInteger(okN) ? 'Enter a whole quantity' : !(inN > 0) ? 'Enter the OK or rejected pieces' : null) : null;
   const errIn = editableInput ? errOk || errBars || errW : null;
@@ -504,10 +512,10 @@ export function StageModal({ stage, jobNo, edit = false, onClose }: { stage: Pro
             </Field>
             {issuing && (
               <>
-                <Field label="Bars / Pieces Consumed" required error={errBars} hint={`${fmtNum(raw.bars)} bars in stock`}>
+                <Field label="Round Bars Consumed" required error={errBars} hint={taken ? `Job card took ${fmtNum(takenBars)} · ${fmtNum(raw.bars)} more in stock` : `${fmtNum(raw.bars)} bars in stock`}>
                   <NumInput value={bars} onChange={setBars} bad={!!errBars} suffix="bars" />
                 </Field>
-                <Field label="Weight Cut" required error={errW} hint={autoKg && weightTyped === null ? `${fmtNum(inN)} × ${job.pieceWeightG} g · ${fmtKg(raw.kg)} in stock` : `${fmtKg(raw.kg)} in stock`}>
+                <Field label="Weight Cut" required error={errW} hint={taken ? `Job card took ${fmtKg(takenKg)} · ${fmtKg(raw.kg)} more in stock` : autoKg && weightTyped === null ? `${fmtNum(inN)} × ${job.pieceWeightG} g · ${fmtKg(raw.kg)} in stock` : `${fmtKg(raw.kg)} in stock`}>
                   <NumInput value={weight} onChange={setWeightTyped} bad={!!errW} suffix="KG" step="any" />
                 </Field>
               </>
@@ -545,7 +553,14 @@ export function StageModal({ stage, jobNo, edit = false, onClose }: { stage: Pro
       <div style={{ marginTop: 18 }}>
         <QtyFlow input={Number.isFinite(inN) ? inN : 0} loss={Number.isFinite(rejN) ? rejN : 0} output={Number.isFinite(ok) && ok >= 0 ? ok : '—'} />
       </div>
-      {issuing && <FifoPreview keyId={job.materialKey} bars={Number.isFinite(barsN) ? barsN : 0} kg={Number.isFinite(wN) ? wN : 0} />}
+      {issuing && taken && (
+        <div className="callout info" style={{ marginTop: 12 }}>
+          <div>
+            The job card already took <b>{fmtNum(takenBars)} bars · {fmtKg(takenKg)}</b> from Raw Inventory. Change the figures above only if the real use was different: the extra is taken from stock, anything less goes back.
+          </div>
+        </div>
+      )}
+      {issuing && (taken ? (moreBars > 0 || moreKg > 0) && <FifoPreview keyId={job.materialKey} bars={moreBars} kg={moreKg} /> : <FifoPreview keyId={job.materialKey} bars={Number.isFinite(barsN) ? barsN : 0} kg={Number.isFinite(wN) ? wN : 0} />)}
     </Modal>
   );
 }

@@ -127,10 +127,12 @@ export const availableFor = (s: ERPState, key: string) => fifoLots(s, key).reduc
 /** PCS of a lot that production has taken (not the ones rejected at incoming QC) */
 export const lotIssuedQty = (lot: RawMaterialLot) => lot.inwardQty - lot.availableQty - (lot.blockedQty ?? 0);
 
+/** a lot's status follows its WEIGHT left (migration 94: the bar count is optional) */
 export function lotStatus(lot: RawMaterialLot): 'Available' | 'Low Stock' | 'Consumed' | 'Rejected' {
-  if (lot.availableQty === 0 && (lot.blockedQty ?? 0) >= lot.inwardQty) return 'Rejected';
-  if (lot.availableQty === 0) return 'Consumed';
-  if (lot.availableQty < lot.inwardQty * 0.2) return 'Low Stock';
+  if (lot.qcStatus === 'Rejected' || (lot.inwardQty > 0 && lot.availableQty === 0 && (lot.blockedQty ?? 0) > 0 && (lot.blockedQty ?? 0) >= lot.inwardQty)) return 'Rejected';
+  const kg = lotAvailableWeight(lot);
+  if (kg <= 0.0005) return 'Consumed';
+  if (kg < lot.inwardWeight * 0.2) return 'Low Stock';
   return 'Available';
 }
 
@@ -141,6 +143,7 @@ export interface InwardInput {
   od: number;
   supplier: string;
   inwardDate: string;
+  /** bars / pieces — optional (0 = by weight only) */
   qty: number;
   weight: number;
   heatNo?: string;

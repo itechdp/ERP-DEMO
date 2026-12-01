@@ -122,8 +122,10 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
   const [cutLen, setCutLen] = useState(String(p0.cuttingLength));
   const [weightG, setWeightG] = useState<string | null>(null);
   const [planned, setPlanned] = useState('');
-  // Cutting: the bars / pieces this job will use — counted on their own, the pieces cut do not use up bars (migration 87)
+  // Cutting: the job card takes its raw material when it is made (migration 94): the Total Weight (KG) from the lots' weight, and ONLY
+  // the Round Bars Consumed typed here from the bar count — the quantity to cut never uses up bars
   const [bars, setBars] = useState('');
+  const [kgTyped, setKgTyped] = useState<string | null>(null);
   const [dieNo, setDieNo] = useState(p0.dieNo);
   const [machineNo, setMachineNo] = useState('');
   const [date, setDate] = useState(todayISO());
@@ -171,18 +173,18 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
   }, [orders, presetSo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const materials = useMemo(() => {
-    const m = new Map<string, number>();
+    const m = new Map<string, { kg: number; bars: number }>();
     // every product's raw material is listed, even before it has stock
-    for (const p of state.products) m.set(materialKey(p.material, p.od), 0);
+    for (const p of state.products) m.set(materialKey(p.material, p.od), { kg: 0, bars: 0 });
     for (const l of state.rawMaterials) {
       const k = materialKey(l.material, l.od);
-      m.set(k, (m.get(k) ?? 0) + l.availableQty);
+      const g = m.get(k) ?? { kg: 0, bars: 0 };
+      m.set(k, { kg: g.kg + lotAvailableWeight(l), bars: g.bars + l.availableQty });
     }
     return [...m.entries()];
   }, [state.rawMaterials, state.products]);
 
   const doc = useDocNo('job', open);
-  const avail = materials.find(([k]) => k === matKey)?.[1] ?? 0;
   const mat = parseMaterialKey(matKey);
   const spec = findMaterial(mat.material);
   const autoWeightG = spec && Number(cutLen) > 0 ? Math.round(pieceWeightKg(mat.od, Number(cutLen), spec.density) * 1000) : 0;
@@ -191,17 +193,20 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
   // where this product starts: Cutting uses raw bar (net of what other job cards already planned); a later process uses our own stock of parts
   const entry = entryStage(pf.of(productId));
   const fromParts = entry !== 'cutting';
-  const rawRow = st.rawOf(mat.material, mat.od);
-  const rawFree = rawRow ? rawRow.free : avail;
   const partsAvail = st.semiOf(productId, entry)?.available ?? 0;
   const stockNow = rawStockOf(state, matKey);
   // a product that starts after Cutting uses our parts stock, which is still limited; the quantity to CUT is not limited by the bar count
   const errPlanned = planned === '' ? null : !(plannedN > 0) || !Number.isInteger(plannedN) ? 'Enter a whole quantity' : fromParts && plannedN > partsAvail ? `Only ${partsAvail} PCS in stock for ${STAGE_LABEL[entry]}` : null;
   const barsN = bars.trim() === '' ? 0 : Number(bars);
-  const errBars = fromParts || bars.trim() === '' ? null : !(barsN >= 0) || !Number.isInteger(barsN) ? 'Enter a whole number' : barsN > Math.max(rawFree, 0) ? `Only ${fmtNum(Math.max(rawFree, 0))} bars free${rawRow && rawRow.reserved ? ` (${fmtNum(rawRow.reserved)} held by other job cards)` : ''}` : null;
-  // the weight this job will take from stock: pieces × weight per piece
-  const cutKg = !fromParts && plannedN > 0 && Number(weightShown) > 0 ? Math.round(plannedN * Number(weightShown)) / 1000 : 0;
-  const invalid = planned === '' || !!errPlanned || !!errBars || !(Number(cutLen) > 0);
+  // bars come off the bar count only as typed; the only limit is the bars really in stock
+  const errBars = fromParts || bars.trim() === '' ? null : !(barsN >= 0) || !Number.isInteger(barsN) ? 'Enter a whole number' : barsN > stockNow.bars ? `Only ${fmtNum(stockNow.bars)} bars in stock` : null;
+  // the weight this job takes from stock: pieces × weight per piece, or typed over
+  const autoKg = !fromParts && plannedN > 0 && Number(weightShown) > 0 ? Math.round(plannedN * Number(weightShown)) / 1000 : 0;
+  const kgShown = kgTyped ?? (autoKg ? String(autoKg) : '');
+  const cutKg = fromParts ? 0 : Number(kgShown) || 0;
+  // the ONLY stock check: the weight
+  const errKg = fromParts ? null : kgShown.trim() === '' ? (planned === '' ? null : 'Enter the total weight') : !(cutKg > 0) ? 'Enter the weight in KG' : cutKg > stockNow.kg + 0.0005 ? `Only ${fmtKg(stockNow.kg)} in stock` : null;
+  const invalid = planned === '' || !!errPlanned || !!errBars || !!errKg || (!fromParts && !(cutKg > 0)) || !(Number(cutLen) > 0);
 
   const pickProduct = (id: string) => {
     const p = state.products.find((x) => x.id === id)!;
@@ -210,19 +215,17 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
     setCutLen(String(p.cuttingLength));
     setDieNo(p.dieNo);
     setWeightG(null);
+    setKgTyped(null);
   };
 
   const submit = async () => {
     let created = '';
     const ok = await withDocNo(doc.custom, () => run(
       async (now) => {
-        created = await api.createJob(
-          { productId, plannedQty: plannedN, customer: customer || undefined, salesOrderNo: soNo || undefined, materialKey: matKey, cuttingLength: Number(cutLen), pieceWeightG: Number(weightShown) || undefined, dieNo, machineNo },
-          tsFor(date, now),
-        );
-        if (!fromParts && bars.trim() !== '') await api.setCuttingBars(created, barsN);
+        const input = { productId, plannedQty: plannedN, customer: customer || undefined, salesOrderNo: soNo || undefined, materialKey: matKey, cuttingLength: Number(cutLen), pieceWeightG: Number(weightShown) || undefined, dieNo, machineNo };
+        created = fromParts ? await api.createJob(input, tsFor(date, now)) : await api.createJobWithStock({ ...input, weightKg: cutKg, bars: barsN }, tsFor(date, now));
       },
-      { title: 'Job card created', message: fromParts ? `${plannedN} PCS of ${product.name} taken from our stock — it starts at ${STAGE_LABEL[entry]}.` : `${plannedN} PCS of ${product.name} to cut. Enter the cutting result on the Cutting page.` },
+      { title: 'Job card created', message: fromParts ? `${plannedN} PCS of ${product.name} taken from our stock — it starts at ${STAGE_LABEL[entry]}.` : `${plannedN} PCS of ${product.name} to cut · ${fmtKg(cutKg)}${barsN ? ` and ${fmtNum(barsN)} bars` : ''} taken from Raw Inventory.` },
     ));
     if (ok) {
       onClose();
@@ -284,17 +287,18 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
           </select>
         </Field>
         {!fromParts && (
-        <Field label="Material / Bar OD" required hint={`${fmtNum(rawFree)} PCS free${rawRow && rawRow.reserved ? ` · ${fmtNum(rawRow.reserved)} planned` : ''}`}>
+        <Field label="Material / Bar OD" required hint={`${fmtKg(stockNow.kg)} · ${fmtNum(stockNow.bars)} bars in stock`}>
           <select
             value={matKey}
             onChange={(e) => {
               setMatKey(e.target.value);
               setWeightG(null);
+              setKgTyped(null);
             }}
           >
             {materials.map(([k, a]) => (
               <option key={k} value={k}>
-                {k.split('|')[0]} — Ø{k.split('|')[1]} ({a} PCS)
+                {k.split('|')[0]} — Ø{k.split('|')[1]} ({fmtNum(Math.round(a.kg * 10) / 10)} KG · {fmtNum(a.bars)} bars)
               </option>
             ))}
           </select>
@@ -315,15 +319,35 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
         )}
         {!fromParts && (
         <Field label="Weight per piece" hint={autoWeightG ? `Auto from Ø${mat.od} × ${cutLen} mm` : undefined}>
-          <NumInput value={weightShown} onChange={setWeightG} suffix="g" />
+          <NumInput
+            value={weightShown}
+            onChange={(v) => {
+              setWeightG(v);
+              setKgTyped(null);
+            }}
+            suffix="g"
+          />
         </Field>
         )}
-        <Field label={fromParts ? `Qty to ${STAGE_LABEL[entry]}` : 'Qty to Cut'} required error={errPlanned} hint={fromParts ? `${fmtNum(partsAvail)} PCS in our stock` : cutKg > 0 ? `≈ ${fmtKg(cutKg)} from stock` : 'Pieces to cut — not limited by the bar count'}>
-          <NumInput value={planned} onChange={setPlanned} bad={!!errPlanned} autoFocus />
+        <Field label={fromParts ? `Qty to ${STAGE_LABEL[entry]}` : 'Qty to Cut'} required error={errPlanned} hint={fromParts ? `${fmtNum(partsAvail)} PCS in our stock` : 'Pieces to cut — not limited by the bar count'}>
+          <NumInput
+            value={planned}
+            onChange={(v) => {
+              setPlanned(v);
+              setKgTyped(null);
+            }}
+            bad={!!errPlanned}
+            autoFocus
+          />
         </Field>
         {!fromParts && (
-          <Field label="Bars / Pieces Consumed" error={errBars} hint={`${fmtNum(Math.max(rawFree, 0))} bars free · ${fmtKg(stockNow.kg)} in stock — can be changed at Cutting`}>
+          <Field label="Round Bars Consumed" error={errBars} hint={`Only this many come off the bar count · ${fmtNum(stockNow.bars)} bars in stock`}>
             <NumInput value={bars} onChange={setBars} bad={!!errBars} suffix="bars" />
+          </Field>
+        )}
+        {!fromParts && (
+          <Field label="Total Weight (KG)" required error={errKg} hint={autoKg && kgTyped === null ? `${fmtNum(plannedN)} × ${weightShown} g · ${fmtKg(stockNow.kg)} in stock` : `Taken from Raw Inventory · ${fmtKg(stockNow.kg)} in stock`}>
+            <NumInput value={kgShown} onChange={setKgTyped} bad={!!errKg} suffix="KG" step="any" />
           </Field>
         )}
         <Field label="Die No.">
@@ -376,7 +400,7 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
             Product Master
           </button>
         </div>
-      ) : avail === 0 && stockNow.kg <= 0 ? (
+      ) : stockNow.kg <= 0 ? (
         <div className="callout warn">
           <PackagePlus size={16} />
           <div style={{ flex: 1 }}>

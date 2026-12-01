@@ -13,7 +13,7 @@ export const dbConfigured = !!url && !!key;
 
 // A number typed on an "add" form travels in the x-doc-no header of the create call (migration 37 reads it). Only these calls carry it.
 const DOC_NO_RPCS = new Set([
-  'add_inward', 'create_job', 'create_job_work', 'create_dispatch', 'save_hardness_report', 'save_sales_record', 'save_sales_quotation',
+  'add_inward', 'create_job', 'create_job_with_stock', 'create_job_work', 'create_dispatch', 'save_hardness_report', 'save_sales_record', 'save_sales_quotation',
   'save_sales_order', 'save_pr', 'save_rfq', 'save_sq', 'save_po', 'save_purchase_invoice', 'save_purchase_payment',
 ]);
 let pendingDocNo = '';

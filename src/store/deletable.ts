@@ -6,7 +6,10 @@ import { PROCESS_STAGES, STAGE_LABEL } from './engine';
 /** an inward lot can go only while none of it has been issued to production */
 export const lotDeleteReason = (l: RawMaterialLot): string | null => {
   const issued = l.inwardQty - l.availableQty - (l.blockedQty ?? 0);
-  return issued > 0 ? `${issued} PCS of this lot are already issued to production` : null;
+  if (issued > 0) return `${issued} bars of this lot are already issued to production`;
+  // by weight (migration 94): KG used = received − left − rejected at incoming QC
+  const usedKg = Math.round((l.inwardWeight - (l.availableWeight ?? l.inwardWeight) - (l.rejectedWeight ?? 0)) * 1000) / 1000;
+  return usedKg > 0.0005 ? `${usedKg} KG of this lot are already issued to production` : null;
 };
 
 /** a job card can go only while it is still waiting at Cutting: nothing issued, nothing entered, no hardness report on it */
@@ -15,8 +18,8 @@ export function jobDeleteReason(s: ERPState, jobNo: string): string | null {
   if (!job) return 'Job card not found';
   // not started = nothing issued, nothing worked on, exactly one process waiting (a product that starts later has the earlier ones skipped)
   const recs = [s.cutting, s.forging, s.trimming, s.heatTreatment].flat().filter((r) => r.jobNo === jobNo);
+  // stock taken when the job card was made (migration 94) does not count as started: deleting the job card gives it back
   const started =
-    job.issues.length > 0 ||
     recs.some((r) => r.status !== 'Pending' && !r.params.auto) ||
     recs.filter((r) => r.status === 'Pending').length !== 1 ||
     s.qc.some((r) => r.jobNo === jobNo);

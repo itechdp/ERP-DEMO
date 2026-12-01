@@ -70,8 +70,8 @@ export interface RawMaterialLot {
   inwardDate: string; // ISO date
   heatNo: string;
   invoiceNo: string;
-  inwardQty: number; // PCS
-  inwardWeight: number; // KG
+  inwardQty: number; // bars / pieces — optional on the inward (0 = received by weight only, migration 94)
+  inwardWeight: number; // KG — the stock figure
   availableQty: number;
   /** KG left (migration 87: Cutting takes weight and bars separately); absent on older databases — then it follows the bars */
   availableWeight?: number; // PCS — reduces as material is issued to Cutting
@@ -86,6 +86,9 @@ export interface RawMaterialLot {
   poId?: number | null;
   poItemId?: number | null;
   poNo?: string;
+  /** where the lot is stored (optional, migration 94) */
+  rack?: string;
+  floor?: string;
 }
 
 export interface RawInward {

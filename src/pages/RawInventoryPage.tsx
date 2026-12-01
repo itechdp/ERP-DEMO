@@ -64,17 +64,17 @@ export function RawInventoryPage() {
   const totalQty = lots.reduce((t, l) => t + l.availableQty, 0);
   const totalKg = lots.reduce((t, l) => t + lotAvailableWeight(l), 0);
   const issues = state.movements.filter((m) => m.from === 'Raw Inventory');
-  const issuedQty = issues.reduce((t, m) => t + m.qty, 0);
+  const issuedKg = state.jobs.reduce((t, j) => t + j.issues.reduce((a, i) => a + i.weight, 0), 0);
   const low = lots.filter((l) => lotStatus(l) === 'Low Stock');
 
   // Summary per material + OD
   const groups = useMemo(() => {
-    const m = new Map<string, { key: string; material: string; od: number; avail: number; inward: number; kg: number }>();
+    const m = new Map<string, { key: string; material: string; od: number; avail: number; inwardKg: number; kg: number }>();
     for (const l of lots) {
       const key = materialKey(l.material, l.od);
-      const g = m.get(key) ?? { key, material: l.material, od: l.od, avail: 0, inward: 0, kg: 0 };
+      const g = m.get(key) ?? { key, material: l.material, od: l.od, avail: 0, inwardKg: 0, kg: 0 };
       g.avail += l.availableQty;
-      g.inward += l.inwardQty;
+      g.inwardKg += l.inwardWeight;
       g.kg += lotAvailableWeight(l);
       m.set(key, g);
     }
@@ -96,7 +96,7 @@ export function RawInventoryPage() {
         flow="raw"
         actions={
           <>
-            <ListButtons doc={() => ({ filename: 'Raw-Material-Stock', title: 'Raw Material Stock', form: FORM_FORMATS.report, rows: state.rawMaterials.map((l) => ({ id: l.id, date: l.inwardDate, material: l.material, grade: l.materialType, od: l.od, supplier: canSee('party_names') ? l.supplier : '', heat: l.heatNo, inward: l.inwardQty, available: l.availableQty, weight: l.inwardWeight, po: l.poNo ?? '' })), cols: [{ label: 'Lot', key: 'id' }, { label: 'Inward Date', key: 'date', kind: 'date' }, { label: 'Material', key: 'material', width: 28 }, { label: 'Grade', key: 'grade', width: 22 }, { label: 'OD (mm)', key: 'od', kind: 'num' }, { label: 'Supplier', key: 'supplier', width: 24 }, { label: 'Heat No.', key: 'heat' }, { label: 'Inward (PCS)', key: 'inward', kind: 'num' }, { label: 'Available (PCS)', key: 'available', kind: 'num' }, { label: 'Weight (KG)', key: 'weight', kind: 'num' }, { label: 'PO', key: 'po' }], totals: ['inward', 'available', 'weight'] })} />
+            <ListButtons doc={() => ({ filename: 'Raw-Material-Stock', title: 'Raw Material Stock', form: FORM_FORMATS.report, rows: state.rawMaterials.map((l) => ({ id: l.id, date: l.inwardDate, material: l.material, grade: l.materialType, od: l.od, supplier: canSee('party_names') ? l.supplier : '', heat: l.heatNo, weight: l.inwardWeight, availKg: lotAvailableWeight(l), inward: l.inwardQty, available: l.availableQty, rack: l.rack ?? '', floor: l.floor ?? '', po: l.poNo ?? '' })), cols: [{ label: 'Lot', key: 'id' }, { label: 'Inward Date', key: 'date', kind: 'date' }, { label: 'Material', key: 'material', width: 28 }, { label: 'Grade', key: 'grade', width: 22 }, { label: 'OD (mm)', key: 'od', kind: 'num' }, { label: 'Supplier', key: 'supplier', width: 24 }, { label: 'Heat No.', key: 'heat' }, { label: 'Inward Weight (KG)', key: 'weight', kind: 'num' }, { label: 'Available Weight (KG)', key: 'availKg', kind: 'num' }, { label: 'Inward Bars', key: 'inward', kind: 'num' }, { label: 'Available Bars', key: 'available', kind: 'num' }, { label: 'Rack', key: 'rack' }, { label: 'Floor / Step', key: 'floor' }, { label: 'PO', key: 'po' }], totals: ['weight', 'availKg', 'inward', 'available'] })} />
             <Write res="raw_inventory"><button className="btn btn-primary" onClick={() => openAction({ kind: 'inward' })}>
               <PackagePlus size={16} /> Add Raw Material Inward
             </button></Write>
@@ -112,8 +112,8 @@ export function RawInventoryPage() {
             <div className="right">
               <SummaryLine
                 items={[
-                  { label: `PCS in stock (${fmtNum(Math.round(totalKg * 10) / 10)} KG)`, value: fmtNum(totalQty), tone: 'info' },
-                  { label: 'PCS issued to production', value: fmtNum(issuedQty) },
+                  { label: `KG in stock (${fmtNum(totalQty)} bars)`, value: fmtNum(Math.round(totalKg * 10) / 10), tone: 'info' },
+                  { label: 'KG issued to production', value: fmtNum(Math.round(issuedKg * 10) / 10) },
                   ...(low.length ? [{ label: low.length === 1 ? 'lot low on stock' : 'lots low on stock', value: low.length, tone: 'bad' as const }] : []),
                 ]}
               />
@@ -125,7 +125,7 @@ export function RawInventoryPage() {
             <Empty
               icon={Boxes}
               title="No raw material in stock"
-              text="Record your first inward — material, OD / size, quantity and weight. Stock appears here by material and OD."
+              text="Record your first inward — material, OD / size and weight. Stock appears here by material and OD."
               action={
                 <Write res="raw_inventory"><button className="btn btn-primary" onClick={() => openAction({ kind: 'inward' })}>
                   <PackagePlus size={15} /> Add Raw Material Inward
@@ -150,15 +150,15 @@ export function RawInventoryPage() {
                   <span className="chip">OD {g.od} mm</span>
                 </div>
                 <div className="kpi-value">
-                  {fmtNum(g.avail)}
-                  <small>PCS</small>
+                  {fmtNum(Math.round(g.kg * 10) / 10)}
+                  <small>KG</small>
                 </div>
-                <div className="kpi-hint">{fmtKg(Math.round(g.kg * 1000) / 1000)}</div>
+                <div className="kpi-hint">{fmtNum(g.avail)} bars</div>
                 <div style={{ height: 6, background: 'var(--neutral-bg)', borderRadius: 3, marginTop: 10, overflow: 'hidden' }}>
-                  <div style={{ width: `${g.inward ? (g.avail / g.inward) * 100 : 0}%`, height: '100%', background: '#2a78d6', borderRadius: 3 }} />
+                  <div style={{ width: `${g.inwardKg ? Math.min(100, (g.kg / g.inwardKg) * 100) : 0}%`, height: '100%', background: '#2a78d6', borderRadius: 3 }} />
                 </div>
                 <div className="kpi-hint">
-                  {fmtNum(g.avail)} of {fmtNum(g.inward)} PCS received
+                  {fmtKg(Math.round(g.kg * 1000) / 1000)} of {fmtKg(Math.round(g.inwardKg * 1000) / 1000)} received
                 </div>
               </button>
             ))}
@@ -214,10 +214,10 @@ export function RawInventoryPage() {
                       <th className="r">Purchase Rate</th>
                     </Conf>
                     <th>Inward Date</th>
-                    <th className="r">Inward Qty</th>
-                    <th className="r">Available Qty</th>
+                    <th className="r">Inward Weight</th>
                     <th className="r">Available Weight</th>
-                    <th>Unit</th>
+                    <th className="r">Available Bars</th>
+                    <th>Rack / Floor</th>
                     <th>Status</th>
                     <th className="act">Actions</th>
                   </tr>
@@ -241,19 +241,24 @@ export function RawInventoryPage() {
                         <td className="r num nowrap">{l.purchaseRate ? `₹ ${l.purchaseRate.toLocaleString('en-IN')} / kg` : '—'}</td>
                       </Conf>
                       <td className="nowrap">{fmtDate(l.inwardDate)}</td>
-                      <td className="r num">
-                        {fmtNum(l.inwardQty)}
-                        <div className="sub">{fmtKg(l.inwardWeight)}</div>
+                      <td className="r num nowrap">
+                        {fmtKg(l.inwardWeight)}
+                        <div className="sub">{l.inwardQty > 0 ? `${fmtNum(l.inwardQty)} bars` : 'by weight'}</div>
                       </td>
-                      <td className="r">
+                      <td className="r nowrap">
                         <span className="qty-cell" style={{ fontSize: 15 }}>
-                          {fmtNum(l.availableQty)}
+                          {fmtKg(lotAvailableWeight(l))}
                         </span>
+                        {(l.rejectedWeight ?? 0) > 0 && <div className="sub loss">−{fmtKg(l.rejectedWeight ?? 0)} rejected at QC</div>}
+                      </td>
+                      <td className="r num">
+                        {l.inwardQty > 0 ? fmtNum(l.availableQty) : <span className="muted">—</span>}
                         {lotIssuedQty(l) > 0 && <div className="sub loss">−{fmtNum(lotIssuedQty(l))} issued</div>}
                         {(l.blockedQty ?? 0) > 0 && <div className="sub loss">−{fmtNum(l.blockedQty ?? 0)} rejected at QC</div>}
                       </td>
-                      <td className="r num nowrap">{fmtKg(lotAvailableWeight(l))}</td>
-                      <td>{l.unit}</td>
+                      <td>
+                        <LotLocation lot={l} />
+                      </td>
                       <td>
                         <Badge status={lotStatus(l)} />
                         {l.qcStatus && (
@@ -309,7 +314,7 @@ export function RawInventoryPage() {
                   <Conf g="invoices">
                     <th>Invoice</th>
                   </Conf>
-                  <th className="r">Quantity</th>
+                  <th className="r">Bars</th>
                   <th className="r">Weight</th>
                   <th className="act">Actions</th>
                 </tr>
@@ -333,10 +338,10 @@ export function RawInventoryPage() {
                       <Conf g="invoices">
                         <td className="mono">{i.invoiceNo}</td>
                       </Conf>
-                      <td className="r qty-cell">
-                        <span className="gain">+{fmtNum(i.qty)}</span>
+                      <td className="r qty-cell">{i.qty > 0 ? <span className="gain">+{fmtNum(i.qty)}</span> : <span className="muted">—</span>}</td>
+                      <td className="r num">
+                        <span className="gain">+{fmtKg(i.weight)}</span>
                       </td>
-                      <td className="r num">{fmtKg(i.weight)}</td>
                       {(() => {
                         const lot = state.rawMaterials.find((x) => x.id === i.lotId);
                         return lot ? (
@@ -413,10 +418,10 @@ export function RawInventoryPage() {
       <Confirm
         open={!!deleting}
         title="Delete raw material inward"
-        message={deleting ? `Delete lot ${deleting.id} — ${fmtNum(deleting.inwardQty)} PCS of ${deleting.material}? Nothing has been issued from it, so it is removed from stock and the quantity ledger.` : ''}
+        message={deleting ? `Delete lot ${deleting.id} — ${fmtKg(deleting.inwardWeight)}${deleting.inwardQty ? ` (${fmtNum(deleting.inwardQty)} bars)` : ''} of ${deleting.material}? Nothing has been issued from it, so it is removed from stock and the quantity ledger.` : ''}
         confirmLabel="Delete"
         tone="danger"
-        onConfirm={() => deleting && void run((ts) => api.deleteInward(deleting.id, ts), { title: 'Inward deleted', message: `${deleting.id} · ${fmtNum(deleting.inwardQty)} PCS ${deleting.material}` })}
+        onConfirm={() => deleting && void run((ts) => api.deleteInward(deleting.id, ts), { title: 'Inward deleted', message: `${deleting.id} · ${fmtKg(deleting.inwardWeight)} ${deleting.material}` })}
         onClose={() => setDeleting(null)}
       />
     </>
@@ -439,7 +444,10 @@ export function InwardModal({ preset, onClose }: { preset?: { material?: string;
   const { can } = useAccess();
   const [heatNo, setHeatNo] = useState(lot?.heatNo ?? '');
   const doc = useDocNo('inward', !lot);
-  const [qty, setQty] = useState(lot ? String(lot.inwardQty) : '');
+  // bars / pieces are optional: the WEIGHT is the stock (migration 94)
+  const [qty, setQty] = useState(lot && lot.inwardQty > 0 ? String(lot.inwardQty) : '');
+  const [rack, setRack] = useState(lot?.rack ?? '');
+  const [floor, setFloor] = useState(lot?.floor ?? '');
   // the total weight is typed as weighed (no piece length / theoretical weight any more)
   const [weight, setWeight] = useState(lot ? String(lot.inwardWeight) : '');
   // booking the receipt against a purchase order line (optional)
@@ -449,13 +457,17 @@ export function InwardModal({ preset, onClose }: { preset?: { material?: string;
   const linkedPoNo = lot?.poId && !unlinked ? lot.poNo ?? 'a purchase order' : undefined;
 
   const spec = findMaterial(material) ?? first;
-  const qN = Number(qty);
+  const qN = qty.trim() === '' ? 0 : Number(qty);
   const odN = Number(od);
   const wN = Number(weight);
+  // KG already used from this lot (issued to production or rejected at incoming QC): the weight cannot go below it
+  const usedKg = lot ? Math.round((lot.inwardWeight - lotAvailableWeight(lot)) * 1000) / 1000 : 0;
 
-  const errQty = qty !== '' && (!(qN > 0) || !Number.isInteger(qN)) ? 'Enter a whole number of pieces' : qty !== '' && qN < issued + blocked ? `At least ${fmtNum(issued + blocked)} PCS — ${fmtNum(issued)} are issued to production${blocked ? ` and ${fmtNum(blocked)} were rejected at QC` : ''}` : null;
+  const errQty = qty.trim() !== '' && (!(qN >= 0) || !Number.isInteger(qN)) ? 'Enter a whole number of bars / pieces' : qN < issued + blocked ? `At least ${fmtNum(issued + blocked)} bars — ${fmtNum(issued)} are issued to production${blocked ? ` and ${fmtNum(blocked)} were rejected at QC` : ''}` : null;
+  const errW = weight.trim() === '' ? null : !(wN > 0) ? 'Enter the weight in KG' : wN < usedKg - 0.0005 ? `At least ${fmtKg(usedKg)} — already used from this lot` : null;
   // roles that cannot see supplier names type it write-only; when correcting a lot they may leave it empty (the stored name is kept)
-  const valid = (!!supplier || !!poItemId || !!linkedPoNo || (!!lot && !can('party_names'))) && !errQty && odN > 0 && qN > 0 && Number.isInteger(qN) && wN > 0;
+  const valid = (!!supplier || !!poItemId || !!linkedPoNo || (!!lot && !can('party_names'))) && !errQty && !errW && odN > 0 && wN > 0;
+  const locChanged = rack !== (lot?.rack ?? '') || floor !== (lot?.floor ?? '');
 
   const pickMaterial = (m: string) => {
     setMaterial(m);
@@ -475,14 +487,28 @@ export function InwardModal({ preset, onClose }: { preset?: { material?: string;
 
   const submit = async () => {
     if (lot) {
-      if (await run((ts) => api.updateInward(lot.id, { material, materialType: spec.grade, od: odN, supplier, inwardDate: date, qty: qN, weight: wN, heatNo, invoiceNo: can('invoices') ? invoice : '', purchaseRate: can('purchase_rates') && Number(rate) > 0 ? Number(rate) : undefined, ...poFields() }, ts), { title: 'Inward updated', message: `${lot.id} · ${qN} PCS (${wN} KG) of ${material} OD ${od} mm.` })) onClose();
+      if (
+        await run(
+          async (ts) => {
+            await api.updateInward(lot.id, { material, materialType: spec.grade, od: odN, supplier, inwardDate: date, qty: qN, weight: wN, heatNo, invoiceNo: can('invoices') ? invoice : '', purchaseRate: can('purchase_rates') && Number(rate) > 0 ? Number(rate) : undefined, ...poFields() }, ts);
+            if (locChanged) await api.setLotLocation(lot.id, rack, floor);
+          },
+          { title: 'Inward updated', message: `${lot.id} · ${wN} KG${qN ? ` (${qN} bars)` : ''} of ${material} OD ${od} mm.` },
+        )
+      )
+        onClose();
       return;
     }
     if (
-      await withDocNo(doc.custom, () => run((ts) => api.addInward({ material, materialType: spec.grade, od: odN, supplier, inwardDate: date, qty: qN, weight: wN, heatNo, invoiceNo: can('invoices') ? invoice : '', purchaseRate: can('purchase_rates') && Number(rate) > 0 ? Number(rate) : undefined, ...poFields() }, ts), {
-        title: 'Raw material received',
-        message: `${qN} PCS (${wN} KG) of ${material} OD ${od} mm added to stock.`,
-      }))
+      await withDocNo(doc.custom, () =>
+        run(
+          async (ts) => {
+            const id = await api.addInward({ material, materialType: spec.grade, od: odN, supplier, inwardDate: date, qty: qN, weight: wN, heatNo, invoiceNo: can('invoices') ? invoice : '', purchaseRate: can('purchase_rates') && Number(rate) > 0 ? Number(rate) : undefined, ...poFields() }, ts);
+            if (rack || floor) await api.setLotLocation(id, rack, floor);
+          },
+          { title: 'Raw material received', message: `${wN} KG${qN ? ` (${qN} bars)` : ''} of ${material} OD ${od} mm added to stock.` },
+        ),
+      )
     )
       onClose();
   };
@@ -607,25 +633,66 @@ export function InwardModal({ preset, onClose }: { preset?: { material?: string;
         }}
       />
 
-      <div className="section-label">Quantity &amp; weight</div>
+      <div className="section-label">Weight &amp; quantity</div>
       <div className="form-grid three">
-        <Field label="Quantity" required error={errQty} hint="Pieces / bars">
-          <NumInput value={qty} onChange={setQty} bad={!!errQty} autoFocus />
+        <Field label="Total Weight (KG)" required error={errW} hint={qN > 0 && wN > 0 ? `${(wN / qN).toFixed(3)} kg per bar` : 'The weighed weight of the whole lot — this is the stock'}>
+          <NumInput value={weight} onChange={setWeight} suffix="KG" step="any" bad={!!errW} autoFocus />
         </Field>
-        <Field label="Total Weight" required hint={qN > 0 && wN > 0 ? `${(wN / qN).toFixed(3)} kg per piece` : 'The weighed weight of the whole lot'}>
-          <NumInput value={weight} onChange={setWeight} suffix="KG" step="any" />
+        <Field label="Quantity" error={errQty} hint="Optional — number of bars / pieces">
+          <NumInput value={qty} onChange={setQty} bad={!!errQty} suffix="bars" />
         </Field>
       </div>
 
-      {valid && !preset?.view && (
+      <div className="section-label">Storage</div>
+      <div className="form-grid three">
+        <Field label="Rack" hint="Optional">
+          <LocationSelect value={rack} onChange={setRack} options={RACKS} />
+        </Field>
+        <Field label="Floor / Step" hint="Optional">
+          <LocationSelect value={floor} onChange={setFloor} options={FLOORS} />
+        </Field>
+      </div>
+
+      {valid && !preset?.view && !lot && (
         <div className="callout info">
           <Layers size={16} />
           <div>
-            Adds a new lot of <b>{qN} PCS</b> ({wN} KG, {(wN / qN).toFixed(3)} kg/pc) of <b>{material} · OD {od} mm</b>. It is issued after
+            Adds a new lot of <b>{fmtKg(wN)}</b>{qN > 0 ? <> ({fmtNum(qN)} bars)</> : ''} of <b>{material} · OD {od} mm</b>. Job cards take it by weight after
             any older lots of the same material and size (FIFO).
           </div>
         </div>
       )}
     </Modal>
+  );
+}
+
+const RACKS = ['Rack 1', 'Rack 2', 'Rack 3'];
+const FLOORS = ['Floor 1', 'Floor 2', 'Floor 3'];
+
+/** Rack / Floor picker (optional); a value saved earlier that is not in the list is kept as an option */
+function LocationSelect({ value, onChange, options, compact, disabled }: { value: string; onChange: (v: string) => void; options: string[]; compact?: boolean; disabled?: boolean }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} style={compact ? { minWidth: 92, padding: '4px 6px', fontSize: 12.5 } : undefined}>
+      <option value="">{compact ? '—' : 'Not set'}</option>
+      {[...new Set([...options, ...(value ? [value] : [])])].map((o) => (
+        <option key={o} value={o}>
+          {o}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Raw Material Stock → Rack / Floor of a lot, changed right in the table (Write on Raw Inventory) */
+function LotLocation({ lot }: { lot: RawMaterialLot }) {
+  const { run, busy } = useStore();
+  const { canWrite } = useAccess();
+  if (!canWrite('raw_inventory')) return <span className="nowrap">{[lot.rack, lot.floor].filter(Boolean).join(' · ') || <span className="muted">—</span>}</span>;
+  const save = (rack: string, floor: string) => void run(() => api.setLotLocation(lot.id, rack, floor), { title: 'Location saved', message: `${lot.id} · ${[rack, floor].filter(Boolean).join(' · ') || 'not set'}` });
+  return (
+    <div style={{ display: 'flex', gap: 4 }}>
+      <LocationSelect compact disabled={busy} value={lot.rack ?? ''} onChange={(v) => save(v, lot.floor ?? '')} options={RACKS} />
+      <LocationSelect compact disabled={busy} value={lot.floor ?? ''} onChange={(v) => save(lot.rack ?? '', v)} options={FLOORS} />
+    </div>
   );
 }

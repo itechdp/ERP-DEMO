@@ -156,6 +156,8 @@ const toLot = (r: Row): RawMaterialLot => ({
   poId: r.po_id === undefined ? undefined : r.po_id == null ? null : num0(r.po_id),
   poItemId: r.po_item_id == null ? null : num0(r.po_item_id),
   poNo: r.po_no ?? undefined,
+  rack: r.rack ?? undefined,
+  floor: r.floor ?? undefined,
 });
 
 const toInward = (r: Row): RawInward => ({

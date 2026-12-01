@@ -127,12 +127,13 @@ export function Dashboard({ navigate }: { navigate: (r: string) => void }) {
   const maxLoss = Math.max(1, ...lossRows.map((r) => r.loss));
 
   const rawGroups = useMemo(() => {
+    // by weight (migration 94: the bar count of a lot is optional)
     const m = new Map<string, { label: string; od: number; qty: number; inward: number }>();
     for (const l of state.rawMaterials) {
       const k = materialKey(l.material, l.od);
       const g = m.get(k) ?? { label: l.material, od: l.od, qty: 0, inward: 0 };
-      g.qty += l.availableQty;
-      g.inward += l.inwardQty;
+      g.qty += lotAvailableWeight(l);
+      g.inward += l.inwardWeight;
       m.set(k, g);
     }
     return [...m.values()];
@@ -403,7 +404,7 @@ export function Dashboard({ navigate }: { navigate: (r: string) => void }) {
                   <span className="strong">{g.label}</span> <span className="muted nowrap">· OD {g.od} mm</span>
                 </div>
                 <div className="num strong">
-                  {fmtNum(g.qty)} <span className="muted" style={{ fontWeight: 500 }}>/ {fmtNum(g.inward)} PCS</span>
+                  {fmtNum(Math.round(g.qty * 10) / 10)} <span className="muted" style={{ fontWeight: 500 }}>/ {fmtNum(Math.round(g.inward * 10) / 10)} KG</span>
                 </div>
                 <div className="meter">
                   <i style={{ width: `${g.inward > 0 ? Math.min(100, (g.qty / g.inward) * 100) : 0}%` }} />
