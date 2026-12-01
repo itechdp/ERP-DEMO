@@ -33,7 +33,7 @@ export function ActionHost({ page }: { page?: boolean }) {
   let body: ReactNode = null;
   switch (action.kind) {
     case 'newJob':
-      body = <NewJobModal key={action.soNo ?? ''} open soNo={action.soNo} onClose={close} />;
+      body = <NewJobModal key={`${action.soNo ?? ''}#${action.soItemId ?? ''}`} open soNo={action.soNo} soItemId={action.soItemId} onClose={close} />;
       break;
     case 'jobWork':
       body = <JobWorkForm onClose={close} />;

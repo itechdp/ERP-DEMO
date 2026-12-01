@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ClipboardCheck, Eye, Pencil, Plus, Printer, RefreshCw, Trash2, XCircle } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, CheckCircle2, ClipboardCheck, Eye, Pencil, Plus, Printer, RefreshCw, Send, Trash2, XCircle } from 'lucide-react';
 import { Write, useAccess } from '../auth/access';
 import { Badge, Empty, JobLink, Field, FilterMenu, Modal, PageFormCtx, PageHeader, Search } from '../components/ui';
 import { fmtDate, fmtNum, matches, todayISO } from '../components/format';
@@ -16,6 +16,7 @@ import { DocNoField, useDocNo } from '../components/DocNoField';
 import { fetchOrder, saveOrder, setOrderStatus, type OrderHeaderInput } from './service';
 import { ORDER_NEXT, UOMS, type OrderLine, type OrderRow } from './types';
 import { DocButtons } from '../export/docOutput';
+import { OrderItemsCell } from './OrderItems';
 import * as docs from '../export/documents';
 import { usePaged } from '../components/Pager';
 
@@ -111,7 +112,10 @@ export function SalesOrderPage({ query, navigate }: { query?: URLSearchParams; n
                     <td className="strong"><button className="link-btn" style={{ fontWeight: 600 }} onClick={() => setSelected(o.id)}>{o.soNo}</button></td>
                     <td className="muted nowrap">{fmtDate(o.soDate)}</td>
                     {can('party_names') && <td className="strong">{o.customer || '—'}</td>}
-                    <td><div>{o.products || '—'}</div><div className="text-xs muted">{o.lineCount} line{o.lineCount === 1 ? '' : 's'} · qty {fmtNum(o.totalQty)}</div></td>
+                    <td>
+                      <OrderItemsCell order={o} />
+                      <div className="text-xs muted">Total qty {fmtNum(o.totalQty)}</div>
+                    </td>
                     <td className="mono">{o.quotationNo || '—'}</td>
                     <td className="muted nowrap">{fmtDate(o.deliveryDate ?? undefined)}</td>
                     {can('sales_rates') && <td className="right mono nowrap">{inr(o.amount)}</td>}
@@ -259,10 +263,17 @@ function OrderForm({ editId, onClose, onSaved }: { editId: number | null; onClos
 function OrderDetail({ id, onBack, onEdit, navigate, initialStep = null }: { id: number; onBack: () => void; onEdit: (id: number) => void; navigate: (r: string) => void; initialStep?: string | null }) {
   const { detail, loading, error, reload } = useOrderDetail(id);
   const { user, can } = useAccess();
-  const { toast, state } = useStore();
+  const { toast, state, openAction } = useStore();
   const [busy, setBusy] = useState(false);
   const [stepTo, setStepTo] = useState<string | null>(initialStep);
   const [note, setNote] = useState('');
+  // a job card made for one of the lines (or deleted) changes which lines are sent: read the order again
+  const jobCount = useRef(state.jobs.length);
+  useEffect(() => {
+    if (jobCount.current === state.jobs.length) return;
+    jobCount.current = state.jobs.length;
+    void reload();
+  }, [state.jobs.length, reload]);
 
   if (loading && !detail) return <div className="card"><div className="card-center-msg">Loading sales order…</div></div>;
   if (error || !detail) {
@@ -270,6 +281,9 @@ function OrderDetail({ id, onBack, onEdit, navigate, initialStep = null }: { id:
   }
   const { o, lines } = detail;
   const linkedJobs = state.jobs.filter((j) => j.salesOrderNo === o.soNo);
+  // item-wise production (migration 97): which lines have a job card, and a Send to Production per line while the order is open
+  const lineWise = o.items.length > 0 && !['Draft', 'Cancelled'].includes(o.status);
+  const canSend = ['Confirmed', 'In Production'].includes(o.status);
   const next = ORDER_NEXT[o.status];
   const move = async (status: string, why = '') => {
     setBusy(true);
@@ -326,13 +340,28 @@ function OrderDetail({ id, onBack, onEdit, navigate, initialStep = null }: { id:
         <div className="card-head"><h3>Products ({lines.length})</h3></div>
         <div className="table-wrap">
           <table className="tbl">
-            <thead><tr><th>#</th><th>Product</th><th>Grade / Size</th><th className="right">Qty</th>{can('sales_rates') && <><th className="right">Rate</th><th className="right">Amount</th></>}</tr></thead>
+            <thead><tr><th>#</th><th>Product</th><th>Grade / Size</th><th className="right">Qty</th>{can('sales_rates') && <><th className="right">Rate</th><th className="right">Amount</th></>}{lineWise && <th>Production</th>}</tr></thead>
             <tbody>
               {lines.map((l, i) => (
                 <tr key={i}>
                   <td className="mono">{i + 1}</td><td className="strong">{l.product}</td><td>{[l.grade, l.size].filter(Boolean).join(' • ') || '—'}</td>
                   <td className="right mono nowrap">{fmtNum(l.qty ?? 0)} {l.uom}</td>
                   {can('sales_rates') && <><td className="right mono nowrap">{inr(l.rate)}</td><td className="right mono strong nowrap">{inr(l.rate == null ? null : (l.qty ?? 0) * l.rate)}</td></>}
+                  {lineWise && (
+                    <td className="nowrap">
+                      {l.sent ? (
+                        <span className="badge b-green" title={`Job card ${l.jobNos}`}><CheckCircle2 size={12} /> Sent · {l.jobNos}</span>
+                      ) : canSend && l.id ? (
+                        <Write res="cutting">
+                          <button className="btn btn-primary btn-sm" onClick={() => openAction({ kind: 'newJob', soNo: o.soNo, soItemId: l.id })} title={`New job card for ${l.product}`}>
+                            <Send size={13} /> Send to Production
+                          </button>
+                        </Write>
+                      ) : (
+                        <span className="muted">Not sent</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

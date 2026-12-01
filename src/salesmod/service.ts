@@ -1,7 +1,7 @@
 import { dbMessage, supabase } from '../db/client';
 import { functionError } from '../purchase/services/poService';
 import { openUrl } from '../native/native';
-import type { CostRow, ItemRow, OrderLine, OrderRow, PriceHistoryRow, QuotationAction, QuotationFollowup, QuotationHeader, QuotationLine, QuotationRow } from './types';
+import type { CostRow, ItemRow, OrderItem, OrderLine, OrderRow, PriceHistoryRow, QuotationAction, QuotationFollowup, QuotationHeader, QuotationLine, QuotationRow } from './types';
 
 type R = Record<string, any>;
 const s = (v: unknown) => (v == null ? '' : String(v));
@@ -115,6 +115,13 @@ const mapO = (r: R): OrderRow => ({
   id: num(r.id), soNo: s(r.so_no), soDate: s(r.so_date), quotationId: nn(r.quotation_id), quotationNo: r.quotation_no ?? null, extRef: s(r.ext_ref), deliveryDate: r.delivery_date ?? null,
   paymentTerms: s(r.payment_terms), deliveryTerms: s(r.delivery_terms), remarks: s(r.remarks), status: s(r.status), cancelReason: r.cancel_reason ?? null, legacy: !!r.legacy,
   customer: s(r.customer), contact: s(r.contact), phone: s(r.phone), email: s(r.email), lineCount: num(r.line_count), products: s(r.products), totalQty: num(r.total_qty), amount: nn(r.amount),
+  items: Array.isArray(r.items) ? (r.items as R[]).map(mapItem) : [],
+  // before migration 97 the view has no pending figures: every line counts as pending
+  pendingLines: r.pending_lines == null ? num(r.line_count) : num(r.pending_lines),
+  pendingQty: r.pending_qty == null ? num(r.total_qty) : num(r.pending_qty),
+});
+const mapItem = (r: R): OrderItem => ({
+  id: num(r.id), lineNo: num(r.line_no), product: s(r.product), grade: s(r.grade), size: s(r.size), uom: s(r.uom) || 'PCS', qty: num(r.qty), sent: !!r.sent, jobNos: s(r.job_nos),
 });
 export async function fetchOrders(): Promise<OrderRow[]> {
   const { data, error } = await supabase.from('v_sales_orders').select('*').order('created_at', { ascending: false });
@@ -128,7 +135,12 @@ export async function fetchOrder(id: number) {
   ]);
   fail(h.error);
   fail(i.error);
-  return { o: mapO(h.data as R), lines: ((i.data ?? []) as R[]).map((r): OrderLine => ({ product: s(r.product), grade: s(r.grade), size: s(r.size), uom: s(r.uom) || 'PCS', qty: nn(r.qty), rate: nn(r.rate) })) };
+  return { o: mapO(h.data as R), lines: ((i.data ?? []) as R[]).map((r): OrderLine => ({
+    // the line id is used to send ONE line to production — only once the database knows lines (migration 97 adds `sent`)
+    id: r.sent === undefined ? undefined : num(r.id),
+    product: s(r.product), grade: s(r.grade), size: s(r.size), uom: s(r.uom) || 'PCS', qty: nn(r.qty), rate: nn(r.rate),
+    sent: r.sent === undefined ? undefined : !!r.sent, jobNos: s(r.job_nos),
+  })) };
 }
 export interface OrderHeaderInput { customer: string; contact: string; phone: string; email: string; extRef: string; deliveryDate: string; paymentTerms: string; deliveryTerms: string; remarks: string; soDate: string }
 export async function saveOrder(id: number | null, h: OrderHeaderInput, lines: OrderLine[], user: string): Promise<number> {

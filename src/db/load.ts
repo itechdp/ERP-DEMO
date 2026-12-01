@@ -279,6 +279,7 @@ export async function loadERPState(): Promise<ERPState> {
         productId: r.product_id,
         customer: str(r.customer),
         salesOrderNo: r.sales_order_no ?? undefined,
+        salesOrderItemId: r.sales_order_item_id == null ? undefined : Number(r.sales_order_item_id),
         plannedQty: num0(r.planned_qty),
         materialKey: `${r.material}|${num0(r.od)}`,
         createdAt: r.created_at,

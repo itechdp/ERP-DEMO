@@ -2,7 +2,7 @@ import * as api from '../db/api';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchOrder } from '../salesmod/service';
 import type { OrderLine } from '../salesmod/types';
-import { Layers, PackagePlus, Scissors } from 'lucide-react';
+import { CheckCircle2, Layers, PackagePlus, Scissors } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import { canSee } from '../auth/access';
 import { useOrders } from '../salesmod/hooks';
@@ -83,7 +83,7 @@ export const tsFor = (date: string, nowTs: string) => {
 };
 
 /** New Job Card — the same header fields as the client's paper Process Route Card. */
-export function NewJobModal({ open, soNo, onClose }: { open: boolean; soNo?: string; onClose: () => void }) {
+export function NewJobModal({ open, soNo, soItemId, onClose }: { open: boolean; soNo?: string; soItemId?: number; onClose: () => void }) {
   const { state, openAction } = useStore();
   if (!state.products.length)
     return (
@@ -108,10 +108,10 @@ export function NewJobModal({ open, soNo, onClose }: { open: boolean; soNo?: str
         <p>Open <b>Product Master</b> and add your first product (code, raw material, cutting length, finished weight and heat-treatment settings). Director and Plant Head can do this.</p>
       </Modal>
     );
-  return <NewJobForm open={open} presetSo={soNo} onClose={onClose} openAction={openAction} />;
+  return <NewJobForm open={open} presetSo={soNo} presetItem={soItemId} onClose={onClose} openAction={openAction} />;
 }
 
-function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; presetSo?: string; onClose: () => void; openAction: ReturnType<typeof useStore>['openAction'] }) {
+function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open: boolean; presetSo?: string; presetItem?: number; onClose: () => void; openAction: ReturnType<typeof useStore>['openAction'] }) {
   const { state, masters, run, openTrace, busy } = useStore();
   const pf = useProductFlows();
   const st = useStock();
@@ -136,6 +136,8 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
   const openOrders = orders.filter((o) => o.status === 'Confirmed' || o.status === 'In Production');
   // the chosen order's lines; choosing an order fills in the item (matched by name in Product Master) and the quantity of a PCS line
   const [soLines, setSoLines] = useState<OrderLine[]>([]);
+  // the order line this job card is for (migration 97): once the job card is made, that line leaves Pending Sales Orders
+  const [soItemId, setSoItemId] = useState<number | undefined>(undefined);
   const findProduct = (name: string) => {
     const n = name.trim().toLowerCase();
     if (!n) return undefined;
@@ -146,20 +148,24 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
     );
   };
   const applyLine = (l: OrderLine) => {
+    setSoItemId(l.id || undefined);
     const p = findProduct(l.product);
     if (p) pickProduct(p.id);
     if (l.qty && l.qty > 0 && (l.uom || 'PCS').toUpperCase() === 'PCS') setPlanned(String(Math.round(l.qty)));
   };
-  const pickOrder = (no: string) => {
+  const pickOrder = (no: string, itemId?: number) => {
     setSoNo(no);
     setSoLines([]);
+    setSoItemId(undefined);
     const o = orders.find((x) => x.soNo === no);
     if (o?.customer) setCustomer(o.customer);
     if (!o) return;
     void fetchOrder(o.id)
       .then(({ lines }) => {
         setSoLines(lines);
-        const first = lines.find((l) => findProduct(l.product)) ?? lines[0];
+        // the line asked for (Dashboard → Send to Production), else the first line not sent yet that is in Product Master
+        const open = lines.filter((l) => !l.sent);
+        const first = (itemId ? lines.find((l) => l.id === itemId) : undefined) ?? open.find((l) => findProduct(l.product)) ?? open[0] ?? lines[0];
         if (first) applyLine(first);
       })
       .catch(() => undefined);
@@ -169,7 +175,7 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
   useEffect(() => {
     if (!presetSo || presetDone.current || !orders.some((o) => o.soNo === presetSo)) return;
     presetDone.current = true;
-    pickOrder(presetSo);
+    pickOrder(presetSo, presetItem);
   }, [orders, presetSo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const materials = useMemo(() => {
@@ -222,7 +228,7 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
     let created = '';
     const ok = await withDocNo(doc.custom, () => run(
       async (now) => {
-        const input = { productId, plannedQty: plannedN, customer: customer || undefined, salesOrderNo: soNo || undefined, materialKey: matKey, cuttingLength: Number(cutLen), pieceWeightG: Number(weightShown) || undefined, dieNo, machineNo };
+        const input = { productId, plannedQty: plannedN, customer: customer || undefined, salesOrderNo: soNo || undefined, salesOrderItemId: soNo ? soItemId : undefined, materialKey: matKey, cuttingLength: Number(cutLen), pieceWeightG: Number(weightShown) || undefined, dieNo, machineNo };
         created = fromParts ? await api.createJob(input, tsFor(date, now)) : await api.createJobWithStock({ ...input, weightKg: cutKg, bars: barsN }, tsFor(date, now));
       },
       { title: 'Job card created', message: fromParts ? `${plannedN} PCS of ${product.name} taken from our stock — it starts at ${STAGE_LABEL[entry]}.` : `${plannedN} PCS of ${product.name} to cut · ${fmtKg(cutKg)}${barsN ? ` and ${fmtNum(barsN)} bars` : ''} taken from Raw Inventory.` },
@@ -372,14 +378,28 @@ function NewJobForm({ open, presetSo, onClose, openAction }: { open: boolean; pr
         <div className={`callout ${soLines.some((l) => findProduct(l.product)) ? 'info' : 'warn'}`} style={{ marginBottom: 12 }}>
           <div style={{ flex: 1 }}>
             <b>{soNo}</b>
-            {soLines.length > 1 ? ` has ${soLines.length} lines — pick the one this job card is for (make another job card for the next line):` : ':'}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+            {soLines.length > 1
+              ? ` has ${soLines.length} items (${soLines.filter((l) => !l.sent).length} not sent yet) — this job card is for ONE item; send the others later:`
+              : ':'}
+            <div style={{ display: 'grid', gap: 4, marginTop: 6, maxHeight: 220, overflowY: 'auto' }}>
               {soLines.map((l, k) => {
                 const p = findProduct(l.product);
-                const on = !!p && p.id === productId;
+                const on = l.id ? l.id === soItemId : !!p && p.id === productId;
                 return (
-                  <button key={k} type="button" className={`btn btn-sm ${on ? 'btn-primary' : 'btn-subtle'}`} onClick={() => applyLine(l)} title={p ? `Use ${p.name}` : 'No product with this name in Product Master'}>
-                    {l.product || '—'}{l.qty ? ` · ${fmtNum(l.qty)} ${l.uom || 'PCS'}` : ''}{!p ? ' (not in Product Master)' : ''}
+                  <button
+                    key={l.id ?? k}
+                    type="button"
+                    className={`btn btn-sm ${on ? 'btn-primary' : 'btn-subtle'}`}
+                    style={{ justifyContent: 'flex-start', textAlign: 'left', opacity: l.sent && !on ? 0.65 : 1 }}
+                    onClick={() => applyLine(l)}
+                    title={l.sent ? `Already sent to production (${l.jobNos}) — pick it only to make another job card for it` : p ? `Use ${p.name}` : 'No product with this name in Product Master'}
+                  >
+                    {l.sent && <CheckCircle2 size={13} />}
+                    {soLines.length > 1 ? `${k + 1}. ` : ''}
+                    {l.product || '—'}
+                    {l.qty ? ` — Qty: ${fmtNum(l.qty)} ${l.uom || 'PCS'}` : ''}
+                    {l.sent ? ` · sent (${l.jobNos})` : ''}
+                    {!p ? ' (not in Product Master)' : ''}
                   </button>
                 );
               })}

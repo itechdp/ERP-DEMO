@@ -207,6 +207,7 @@ export interface JobInput {
   cuttingLength: number;
   customer?: string; // defaults to the product's customer
   salesOrderNo?: string; // the sales order this job card is for
+  salesOrderItemId?: number; // which line of that order (migration 97)
   dueDate?: string;
   priority?: Job['priority'];
   pieceWeightG?: number;

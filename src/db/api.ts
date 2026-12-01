@@ -59,9 +59,13 @@ export const createJob = async (i: JobInput, ts?: string) => {
     p_machine_no: emptyToNull(i.machineNo),
     p_ts: ts,
   });
-  if (i.salesOrderNo) await call<void>('set_job_sales_order', { p_job_no: jobNo, p_so_no: i.salesOrderNo });
+  if (i.salesOrderNo) await linkSalesOrder(jobNo, i.salesOrderNo, i.salesOrderItemId);
   return jobNo;
 };
+
+/** links a new job card to its sales order — and to the order line it is for (migration 97), so that line leaves Pending Sales Orders */
+const linkSalesOrder = (jobNo: string, soNo: string, itemId?: number) =>
+  call<void>('set_job_sales_order', itemId ? { p_job_no: jobNo, p_so_no: soNo, p_item_id: itemId } : { p_job_no: jobNo, p_so_no: soNo });
 
 /** New Job Card that takes its raw material at once (migration 94): Total Weight (KG) from the lots' weight, and ONLY the Round Bars
  *  Consumed from the bar count. The only stock check is the weight. A product that starts after Cutting takes parts instead. */
@@ -83,7 +87,7 @@ export const createJobWithStock = async (i: JobInput & { weightKg: number; bars:
     p_machine_no: emptyToNull(i.machineNo),
     p_ts: ts,
   });
-  if (i.salesOrderNo) await call<void>('set_job_sales_order', { p_job_no: jobNo, p_so_no: i.salesOrderNo });
+  if (i.salesOrderNo) await linkSalesOrder(jobNo, i.salesOrderNo, i.salesOrderItemId);
   return jobNo;
 };
 
