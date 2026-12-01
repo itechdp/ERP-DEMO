@@ -1,6 +1,6 @@
 // Can this record be deleted? Each helper returns null when it can, or the reason it cannot (shown as the tooltip on the greyed-out
 // Delete icon). The database enforces the same rules (supabase/migrations/25) — this only saves a round trip and explains why.
-import type { Dispatch, ERPState, ProcessStage, RawMaterialLot } from './types';
+import type { ERPState, ProcessStage, RawMaterialLot } from './types';
 import { PROCESS_STAGES, STAGE_LABEL } from './engine';
 
 /** an inward lot can go only while none of it has been issued to production */
@@ -79,8 +79,10 @@ export function stageDeleteReason(s: ERPState, stage: RollbackStage, jobNo: stri
   return null;
 }
 
-/** a dispatch can go only while it is still packed and waiting for a vehicle */
-export const dispatchDeleteReason = (d: Dispatch): string | null => (d.status === 'Ready for Dispatch' ? null : 'This dispatch has already left the plant');
+/** who may delete a dispatch (migration 98): the Plant Head — and the Director, who has every right. Nobody else, even with Write on Dispatch. */
+export const mayDeleteDispatch = (role: string) => role === 'plant_head' || role === 'director';
+// packed and already-dispatched dispatches both can go; the database refuses one whose sales bill is posted in Accounting or whose
+// pieces came back as a customer return, and says why
 
 /** a product can go only when no job card was ever made from it */
 export function productDeleteReason(s: ERPState, id: string): string | null {

@@ -6,7 +6,7 @@ import { printJobWorkReturn } from '../jobwork/print';
 import { useStore } from '../store/StoreContext';
 import { withDocNo } from '../db/client';
 import { DocNoField, useDocNo } from '../components/DocNoField';
-import { dispatchDeleteReason } from '../store/deletable';
+import { mayDeleteDispatch } from '../store/deletable';
 import { fgAvailable, getProduct, isToday, round3 } from '../store/engine';
 import { useProductFlows } from '../products/flow';
 import type { Dispatch } from '../store/types';
@@ -31,7 +31,7 @@ export function DispatchPage() {
   const flowOfJob = (jobNo: string) => pflow.of(state.jobs.find((x) => x.jobNo === jobNo)?.productId ?? '');
   const soOf = (jobNo: string) => state.jobs.find((j) => j.jobNo === jobNo)?.salesOrderNo ?? '';
   const [deleting, setDeleting] = useState<Dispatch | null>(null);
-  const { can } = useAccess();
+  const { can, role } = useAccess();
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
   const [custF, setCustF] = useState('all');
@@ -190,11 +190,20 @@ export function DispatchPage() {
                         <button className="icon-btn" style={{ display: 'inline-grid', verticalAlign: 'middle' }} title="View traceability" onClick={() => openTrace(d.jobNo)}>
                           <Eye size={16} />
                         </button>
-                        <Write res="dispatch">
-                          <button className="icon-btn danger" style={{ display: 'inline-grid', verticalAlign: 'middle' }} title={dispatchDeleteReason(d) ?? 'Delete dispatch'} aria-label={`Delete ${d.dispatchNo}`} disabled={!!dispatchDeleteReason(d)} onClick={() => setDeleting(d)}>
-                            <Trash2 size={16} />
-                          </button>
-                        </Write>
+                        {/* Plant Head only (migration 98): Supervisor, Operator, Accounts, QC and Viewer do not get the button at all */}
+                        {mayDeleteDispatch(role) && (
+                          <Write res="dispatch">
+                            <button
+                              className="icon-btn danger"
+                              style={{ display: 'inline-grid', verticalAlign: 'middle' }}
+                              title={d.status === 'Dispatched' ? 'Delete dispatch (Plant Head) — its pieces go back to Finished Goods' : 'Delete dispatch (Plant Head)'}
+                              aria-label={`Delete ${d.dispatchNo}`}
+                              onClick={() => setDeleting(d)}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </Write>
+                        )}
                       </td>
                     </tr>
                   );
@@ -211,7 +220,20 @@ export function DispatchPage() {
       <Confirm
         open={!!deleting}
         title="Delete dispatch"
-        message={deleting ? `Delete ${deleting.dispatchNo}? It has not left the plant, so its ${fmtNum(deleting.qty)} PCS go back to available finished goods.` : ''}
+        message={
+          !deleting ? '' : deleting.status === 'Dispatched' ? (
+            <>
+              Delete <b>{deleting.dispatchNo}</b>? It is marked <b>Dispatched</b>{deleting.vehicleNo ? <> on {deleting.vehicleNo}</> : null}. Use this only for a test or wrong entry.
+              <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                <li>its <b>{fmtNum(deleting.qty)} PCS</b> go back to available Finished Goods ({deleting.fgId})</li>
+                <li>job card {deleting.jobNo} is back at Finished Goods; a sales order it completed is In Production again</li>
+                <li>the quantity ledger gets a reversal line; a pending sales-bill draft in Accounting is removed</li>
+              </ul>
+            </>
+          ) : (
+            `Delete ${deleting.dispatchNo}? It has not left the plant, so its ${fmtNum(deleting.qty)} PCS go back to available finished goods.`
+          )
+        }
         confirmLabel="Delete"
         tone="danger"
         onConfirm={() => deleting && void run((ts) => api.deleteDispatch(deleting.dispatchNo, ts), { title: 'Dispatch deleted', message: `${deleting.dispatchNo} · ${fmtNum(deleting.qty)} PCS back to finished goods` })}

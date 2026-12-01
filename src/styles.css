@@ -1696,10 +1696,24 @@ body[data-busy] .tbl .icon-btn, body[data-busy] .icon-actions .icon-btn { opacit
 .field .multi-box input:not([type="checkbox"]):not([type="radio"]), .field .multi-box input:not([type="checkbox"]):not([type="radio"]):focus { flex: 1; width: auto; min-width: 90px; height: auto; min-height: 0; padding: 2px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .multi-box:focus-within { border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-50); }
 
-/* Dispatch bag entry: large numbers so decimals read clearly on a tablet */
-.bag-tbl.big .input.num { height: 52px; font-size: 21px; font-weight: 700; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
-.bag-tbl.big .input.num::placeholder { font-size: 15px; font-weight: 500; }
-.bag-tbl.big tfoot td.num { font-size: 16px; }
+/* Dispatch bag entry (New / Continue Dispatch → Bags): large, bold, monospaced numbers so a decimal like 25.600 reads clearly on a
+   plant tablet — the mono face draws a wide, heavy decimal point and every digit the same width (no jumping while typing) */
+.bag-tbl.big th { font-size: 13px; padding-bottom: 10px; }
+.bag-tbl.big td { padding: 6px 8px; }
+.bag-tbl.big .input.num {
+  height: 64px; padding: 0 16px; border-width: 2px; border-radius: 12px;
+  font-family: var(--mono); font-size: 30px; font-weight: 800; line-height: 1; letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums slashed-zero; color: var(--text); -webkit-font-smoothing: antialiased;
+}
+.bag-tbl.big .input.num:focus { border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-50); }
+.bag-tbl.big .input.num::placeholder { font-family: var(--font); font-size: 16px; font-weight: 500; letter-spacing: 0; color: var(--text-3); }
+/* no tiny up/down arrows eating the space on the right */
+.bag-tbl.big .input.num::-webkit-outer-spin-button, .bag-tbl.big .input.num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.bag-tbl.big .input.num[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+.bag-tbl.big tfoot td.num { font-family: var(--mono); font-size: 20px; font-weight: 800; }
+@media (max-width: 640px) {
+  .bag-tbl.big .input.num { height: 56px; font-size: 24px; padding: 0 10px; }
+}
 
 /* ---- Metal Weight Calculator (Round Bar / Pipe, By Length / By Weight) ---- */
 .mw-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-bottom: 16px; }
