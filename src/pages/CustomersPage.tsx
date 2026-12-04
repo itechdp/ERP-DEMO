@@ -12,17 +12,50 @@ import { usePaged } from '../components/Pager';
 
 const BLANK: Customer = { id: 0, name: '', code: '', contact: '', phone: '', email: '', address: '', city: '', state: '', gstin: '', paymentTerms: '', notes: '', active: true };
 
+/**
+ * The code a new customer gets: the LOWEST free number of the series C-001, C-002 … — a code freed by a deleted customer (C-010) is
+ * used again; with no gaps, the number after the highest (C-062). The database works it out the same way when the customer is saved
+ * (migration 103), so this is what the form shows.
+ */
+export function nextCustomerCode(list: Pick<Customer, 'code'>[]): string {
+  const used = new Set(list.map((c) => /^C-(\d+)$/i.exec(c.code.trim())?.[1]).filter(Boolean).map(Number));
+  let n = 1;
+  while (used.has(n)) n++;
+  return `C-${String(n).padStart(3, '0')}`;
+}
+
+const cityKey = (c: string) => c.trim().toLowerCase();
+const NO_CITY = '__none__';
+
 /** Customers: the customer master. Forms pick from this list (no retyping), and reports can group and filter by customer. */
 export function CustomersPage() {
   const { masters, refresh, toast } = useStore();
   const [q, setQ] = useState('');
   const [show, setShow] = useState<'active' | 'all'>('active');
+  const [city, setCity] = useState('all');
   const [editing, setEditing] = useState<Customer | null>(null);
   const [deleting, setDeleting] = useState<Customer | null>(null);
   const list = masters.customerList;
+  // the cities on the list, each once (Rajkot / rajkot / "Rajkot " are the same city), A → Z, with how many customers are there
+  const cities = useMemo(() => {
+    const by = new Map<string, { label: string; count: number }>();
+    for (const c of list) {
+      const k = cityKey(c.city);
+      if (!k) continue;
+      const e = by.get(k);
+      if (e) e.count++;
+      else by.set(k, { label: c.city.trim(), count: 1 });
+    }
+    return [...by.entries()].map(([key, v]) => ({ key, ...v })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [list]);
+  const noCity = list.filter((c) => !cityKey(c.city)).length;
   const shown = useMemo(
-    () => list.filter((c) => (show === 'all' ? true : c.active)).filter((c) => matches(q, c.name, c.code, c.contact, c.phone, c.email, c.city, c.gstin)),
-    [list, q, show],
+    () =>
+      list
+        .filter((c) => (show === 'all' ? true : c.active))
+        .filter((c) => city === 'all' || (city === NO_CITY ? !cityKey(c.city) : cityKey(c.city) === city))
+        .filter((c) => matches(q, c.name, c.code, c.contact, c.phone, c.email, c.city, c.gstin)),
+    [list, q, show, city],
   );
   const pg = usePaged(shown, shown.length);
 
@@ -39,7 +72,7 @@ export function CustomersPage() {
 
   const add = (
     <Write res="customers">
-      <button className="btn btn-primary" onClick={() => setEditing({ ...BLANK })}>
+      <button className="btn btn-primary" onClick={() => setEditing({ ...BLANK, code: nextCustomerCode(list) })}>
         <Plus size={15} /> Add Customer
       </button>
     </Write>
@@ -55,6 +88,15 @@ export function CustomersPage() {
           <>
             <div className="card-head" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <Search value={q} onChange={setQ} placeholder="Search name, code, contact, city, GSTIN…" />
+              <select value={city} onChange={(e) => setCity(e.target.value)} className="input" style={{ width: 'auto' }} aria-label="Filter by City" title="Filter by City">
+                <option value="all">All cities</option>
+                {cities.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.label} ({c.count})
+                  </option>
+                ))}
+                {noCity > 0 && <option value={NO_CITY}>No city ({noCity})</option>}
+              </select>
               <select value={show} onChange={(e) => setShow(e.target.value as 'active' | 'all')} className="input" style={{ width: 'auto' }} aria-label="Show">
                 <option value="active">Active only</option>
                 <option value="all">All (incl. switched off)</option>
@@ -119,9 +161,9 @@ export function CustomersPage() {
         <CustomerModal
           customer={editing}
           onClose={() => setEditing(null)}
-          onSaved={async (name, isNew) => {
+          onSaved={async (name, isNew, code) => {
             await refresh();
-            toast({ kind: 'success', title: isNew ? 'Customer added' : 'Customer updated', message: name });
+            toast({ kind: 'success', title: isNew ? 'Customer added' : 'Customer updated', message: code ? `${code} · ${name}` : name });
             setEditing(null);
           }}
         />
@@ -130,20 +172,26 @@ export function CustomersPage() {
   );
 }
 
-function CustomerModal({ customer, onClose, onSaved }: { customer: Customer; onClose: () => void; onSaved: (name: string, isNew: boolean) => void | Promise<void> }) {
-  const { toast } = useStore();
+function CustomerModal({ customer, onClose, onSaved }: { customer: Customer; onClose: () => void; onSaved: (name: string, isNew: boolean, code?: string) => void | Promise<void> }) {
+  const { toast, masters } = useStore();
   const [c, setC] = useState(customer);
   const [busy, setBusy] = useState(false);
   const isNew = customer.id === 0;
   const set = <K extends keyof Customer>(k: K, v: Customer[K]) => setC((x) => ({ ...x, [k]: v }));
   const gstOk = c.gstin.trim() === '' || /^[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][0-9A-Za-z]Z[0-9A-Za-z]$/.test(c.gstin.trim());
-  const valid = c.name.trim() !== '' && gstOk;
+  // the code suggested for a new customer: left as it is, the database gives the lowest free number when saving (the same one,
+  // unless somebody else added a customer meanwhile — then the next free one), so two people adding at once never clash
+  const suggested = isNew ? customer.code : '';
+  const code = c.code.trim();
+  const taken = code !== '' && masters.customerList.some((x) => x.id !== c.id && x.code.trim().toLowerCase() === code.toLowerCase());
+  const valid = c.name.trim() !== '' && gstOk && !taken;
 
   const submit = async () => {
     setBusy(true);
     try {
-      await saveCustomer(isNew ? null : c.id, { ...c, name: c.name.trim() });
-      await onSaved(c.name.trim(), isNew);
+      const auto = isNew && (code === '' || code === suggested);
+      await saveCustomer(isNew ? null : c.id, { ...c, name: c.name.trim(), code: auto ? '' : code });
+      await onSaved(c.name.trim(), isNew, auto ? undefined : code);
     } catch (e) {
       toast({ kind: 'error', title: 'Could not save the customer', message: e instanceof Error ? e.message : String(e) });
       setBusy(false);
@@ -167,7 +215,9 @@ function CustomerModal({ customer, onClose, onSaved }: { customer: Customer; onC
       <div className="section-label">Customer</div>
       <div className="form-grid three">
         <Field label="Customer / company name" required><input className="input" value={c.name} onChange={(e) => set('name', e.target.value)} autoFocus /></Field>
-        <Field label="Code" hint="Your own short code, if you use one"><input className="input" value={c.code} onChange={(e) => set('code', e.target.value)} /></Field>
+        <Field label="Code" hint={isNew ? 'Next free code, filled in automatically (a deleted customer’s code is used again) — you can type your own' : 'Leave as it is, or type another code'} error={taken ? 'Another customer already has this code' : null}>
+          <input className="input mono" value={c.code} onChange={(e) => set('code', e.target.value.toUpperCase())} placeholder={isNew ? suggested : ''} />
+        </Field>
         <Field label="GSTIN" error={gstOk ? null : 'Not a valid GSTIN (15 characters)'}><input className="input mono" value={c.gstin} onChange={(e) => set('gstin', e.target.value.toUpperCase())} maxLength={15} /></Field>
       </div>
       <div className="section-label">Contact</div>
