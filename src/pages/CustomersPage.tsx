@@ -25,6 +25,13 @@ export function nextCustomerCode(list: Pick<Customer, 'code'>[]): string {
 }
 
 const cityKey = (c: string) => c.trim().toLowerCase();
+/** C-001, C-002 … in number order; codes outside the series (or none) after them, A → Z by code, then by name */
+const codeNo = (code: string) => Number(/^C-(\d+)$/i.exec(code.trim())?.[1] ?? NaN);
+export function byCode(a: Pick<Customer, 'code' | 'name'>, b: Pick<Customer, 'code' | 'name'>) {
+  const x = codeNo(a.code), y = codeNo(b.code);
+  if (!isNaN(x) || !isNaN(y)) return isNaN(x) ? 1 : isNaN(y) ? -1 : x - y;
+  return a.code.trim().localeCompare(b.code.trim()) || a.name.localeCompare(b.name);
+}
 const NO_CITY = '__none__';
 
 /** Customers: the customer master. Forms pick from this list (no retyping), and reports can group and filter by customer. */
@@ -35,7 +42,7 @@ export function CustomersPage() {
   const [city, setCity] = useState('all');
   const [editing, setEditing] = useState<Customer | null>(null);
   const [deleting, setDeleting] = useState<Customer | null>(null);
-  const list = masters.customerList;
+  const list = useMemo(() => [...masters.customerList].sort(byCode), [masters.customerList]);
   // the cities on the list, each once (Rajkot / rajkot / "Rajkot " are the same city), A → Z, with how many customers are there
   const cities = useMemo(() => {
     const by = new Map<string, { label: string; count: number }>();
