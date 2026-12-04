@@ -168,7 +168,7 @@ export function StagePage({ stage }: { stage: ProcessStage }) {
           />
         ) : (
           <div className="table-wrap">
-            <table className="tbl compact">
+            <table className="tbl compact fit-tbl">
               <thead>
                 <tr>
                   <th>Job Card No.</th>
@@ -176,9 +176,11 @@ export function StagePage({ stage }: { stage: ProcessStage }) {
                   {stage === 'cutting' && <th>Material</th>}
                   {stage === 'heatTreatment' && <th className="r">Temp. (T1 / T2 / T3 / T4)</th>}
                   <th>Received → Rejection → OK</th>
-                  <Conf col="stage.operator">
-                    <th>Checked By</th>
-                  </Conf>
+                  {stage !== 'cutting' && (
+                    <Conf col="stage.operator">
+                      <th>Checked By</th>
+                    </Conf>
+                  )}
                   <th>Status</th>
                   <th className="act">Action</th>
                 </tr>
@@ -249,12 +251,12 @@ function Row({ r, approval, block, onProcess, onEdit, locked, deleteReason, onDe
       <td>
         <JobLink jobNo={r.jobNo} />
       </td>
-      <td className="strong nowrap">{p.name}</td>
+      <td className="strong">{p.name}</td>
       {r.stage === 'cutting' && (
         <td>
-          <div className="nowrap">{mat.material}</div>
+          <div>{mat.material}</div>
           <div className="sub">
-            Ø{mat.od} · {r.params.cuttingLength} mm{job.pieceWeightG ? ` · ${job.pieceWeightG} g` : ''}
+            Ø{mat.od} · {r.params.cuttingLength} mm{job.pieceWeightG ? ` · ${Math.round(job.pieceWeightG) / 1000} kg` : ''}
           </div>
         </td>
       )}
@@ -270,9 +272,11 @@ function Row({ r, approval, block, onProcess, onEdit, locked, deleteReason, onDe
           </span>
         )}
       </td>
-      <Conf col="stage.operator">
-        <td>{r.operator || <span className="muted">—</span>}</td>
-      </Conf>
+      {r.stage !== 'cutting' && (
+        <Conf col="stage.operator">
+          <td>{r.operator || <span className="muted">—</span>}</td>
+        </Conf>
+      )}
       <td>
         <Badge status={r.status === 'Completed' ? 'Completed' : 'Pending'} />
         {r.status !== 'Completed' && approval && <div className="sub"><span className="chip chip-up">Approved #{approval.rank}</span></div>}

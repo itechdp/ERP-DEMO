@@ -57,6 +57,29 @@ export function applyBarSizes(sizes: number[]) {
 
 export const findMaterial = (material: string) => MATERIAL_MASTER.find((m) => m.material === material);
 
+/** the base material of a bar (Brass, Aluminium, Carbon Steel …): from the Material Master, else guessed from its name */
+export function materialFamily(material: string): string {
+  const fam = findMaterial(material)?.family;
+  if (fam) return fam;
+  const m = material.toLowerCase();
+  if (/brass/.test(m)) return 'Brass';
+  if (/alumin/.test(m)) return 'Aluminium';
+  if (/copper/.test(m)) return 'Copper';
+  if (/stainless|\bss ?\d/.test(m)) return 'Stainless Steel';
+  if (/steel|\ben ?\d|mncr|\bms\b/.test(m)) return 'Steel';
+  return m.trim() ? 'Other' : 'No material';
+}
+
+/** the kind of metal, coarser than the family: Carbon and Alloy Steel are both "steel" (one can stand in for the other), Stainless is
+ *  its own; '' when not known — then nothing is filtered on it */
+export function metalOf(material: string): string {
+  const f = materialFamily(material).toLowerCase();
+  if (f === 'other' || f === 'no material') return '';
+  if (/stainless/.test(f)) return 'stainless';
+  if (/steel/.test(f)) return 'steel';
+  return f;
+}
+
 /** Theoretical weight of one round piece in kg: π/4 · D² · L · ρ. */
 export function pieceWeightKg(odMm: number, lengthMm: number, density: number) {
   const volumeCm3 = (Math.PI / 4) * (odMm / 10) ** 2 * (lengthMm / 10);

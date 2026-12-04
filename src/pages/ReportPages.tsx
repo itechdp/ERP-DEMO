@@ -5,7 +5,7 @@ import { ArrowRight, Eye, Package, PackageX, Pencil, Plus, ScrollText, Waypoints
 import { useStore } from '../store/StoreContext';
 import { jobDeleteReason, productDeleteReason } from '../store/deletable';
 import { fgAvailable, jobSummary, PROCESS_STAGES, STAGE_LABEL } from '../store/engine';
-import { MATERIAL_FAMILIES, MATERIAL_MASTER, findMaterial } from '../store/materials';
+import { MATERIAL_FAMILIES, MATERIAL_MASTER, findMaterial, materialFamily } from '../store/materials';
 import { ADD_NEW, useAddMaterial } from '../masters/AddItem';
 import { CustomerSelect } from '../masters/CustomerSelect';
 import type { HardnessScale, Product } from '../store/types';
@@ -295,18 +295,6 @@ export function LedgerPage() {
 }
 
 // -------------------------------------------------------- Product Master ---
-/** the base material of a product (Brass, Aluminium, Carbon Steel …): from the Material Master, else guessed from the bar's name */
-export function materialFamily(material: string): string {
-  const fam = findMaterial(material)?.family;
-  if (fam) return fam;
-  const m = material.toLowerCase();
-  if (/brass/.test(m)) return 'Brass';
-  if (/alumin/.test(m)) return 'Aluminium';
-  if (/copper/.test(m)) return 'Copper';
-  if (/stainless|\bss ?\d/.test(m)) return 'Stainless Steel';
-  if (/steel|\ben ?\d|mncr|\bms\b/.test(m)) return 'Steel';
-  return m.trim() ? 'Other' : 'No material';
-}
 const ALL_STEEL = '__steel__';
 
 export function ProductsPage() {
@@ -582,7 +570,12 @@ export function ProductModal({ id, viewOnly, onClose }: { id?: string; viewOnly?
         <Field label="Cutting Length" required>
           <NumInput value={f.cuttingLength} onChange={(v) => set('cuttingLength', v)} suffix="mm" step="any" />
         </Field>
-        <Field label="Finished Weight" required hint="Per piece, after forging / trimming">
+        <Field
+          label="Finished Weight"
+          required
+          hint={Number(f.finishedWeight) > 100 ? `${f.finishedWeight} kg a piece — is this grams? Enter kg: ${Math.round(Number(f.finishedWeight)) / 1000}` : 'Per piece, after forging / trimming'}
+          error={Number(f.finishedWeight) > 100 ? 'Looks like grams — enter the weight in kg' : undefined}
+        >
           <NumInput value={f.finishedWeight} onChange={(v) => set('finishedWeight', v)} suffix="kg" step="any" />
         </Field>
       </div>

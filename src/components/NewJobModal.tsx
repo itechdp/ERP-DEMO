@@ -2,7 +2,7 @@ import * as api from '../db/api';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchOrder } from '../salesmod/service';
 import type { OrderLine } from '../salesmod/types';
-import { CheckCircle2, Layers, PackagePlus, Scissors } from 'lucide-react';
+import { CheckCircle2, Layers, PackagePlus, PackageX, Scissors } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import { canSee } from '../auth/access';
 import { useOrders } from '../salesmod/hooks';
@@ -13,8 +13,9 @@ import { lotAvailableWeight, materialKey, parseMaterialKey, STAGE_LABEL } from '
 import { entryStage, useProductFlows } from '../products/flow';
 import { useStock } from '../stock/service';
 import type { ERPState } from '../store/types';
-import { findMaterial, pieceWeightKg } from '../store/materials';
+import { findMaterial, materialFamily, metalOf, pieceWeightKg } from '../store/materials';
 import { Field, Modal, NumInput } from './ui';
+import { SearchSelect } from './SearchSelect';
 import { leaveForm } from '../store/forms';
 import { fmtKg, fmtNum, todayISO } from './format';
 
@@ -82,6 +83,11 @@ export const tsFor = (date: string, nowTs: string) => {
   return d > n ? nowTs : d.toISOString();
 };
 
+/** a finished weight over this many kg a piece was typed in grams (1795 for 1.795 kg) */
+const GRAMS_ABOVE = 100;
+/** Product Master's finished weight as KG for the job card; null when there is none (then it is worked out from Ø × length) */
+const productKg = (w: number): string | null => (w > GRAMS_ABOVE ? String(Math.round(w) / 1000) : w > 0 ? String(w) : null);
+
 /** New Job Card — the same header fields as the client's paper Process Route Card. */
 export function NewJobModal({ open, soNo, soItemId, onClose }: { open: boolean; soNo?: string; soItemId?: number; onClose: () => void }) {
   const { state, openAction } = useStore();
@@ -120,7 +126,8 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
   const product = state.products.find((p) => p.id === productId)!;
   const [matKey, setMatKey] = useState(materialKey(p0.material, p0.od));
   const [cutLen, setCutLen] = useState(String(p0.cuttingLength));
-  const [weightG, setWeightG] = useState<string | null>(null);
+  // weight per piece in KG: Product Master's finished weight when the item is picked; null = worked out from Ø × length
+  const [weightKg, setWeightKg] = useState<string | null>(productKg(p0.finishedWeight));
   const [planned, setPlanned] = useState('');
   // Cutting: the job card takes its raw material when it is made (migration 94): the Total Weight (KG) from the lots' weight, and ONLY
   // the Round Bars Consumed typed here from the bar count — the quantity to cut never uses up bars
@@ -193,8 +200,37 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
   const doc = useDocNo('job', open);
   const mat = parseMaterialKey(matKey);
   const spec = findMaterial(mat.material);
-  const autoWeightG = spec && Number(cutLen) > 0 ? Math.round(pieceWeightKg(mat.od, Number(cutLen), spec.density) * 1000) : 0;
-  const weightShown = weightG ?? (autoWeightG ? String(autoWeightG) : '');
+  const autoWeightKg = spec && Number(cutLen) > 0 ? Math.round(pieceWeightKg(mat.od, Number(cutLen), spec.density) * 1000) / 1000 : 0;
+  const weightShown = weightKg ?? (autoWeightKg ? String(autoWeightKg) : '');
+  const weightFromProduct = weightKg !== null && weightKg === productKg(product.finishedWeight);
+  const weightInGrams = weightFromProduct && product.finishedWeight > GRAMS_ABOVE;
+
+  // the customer's items: products whose Default Customer (Product Master) is this customer — the item list shows only those
+  const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const customerOptions = useMemo(() => {
+    const by = new Map<string, { name: string; items: number }>();
+    const add = (n: string, item: boolean) => {
+      const k = n.trim().toLowerCase();
+      if (!k) return;
+      const e = by.get(k) ?? { name: n.trim(), items: 0 };
+      if (item) e.items++;
+      by.set(k, e);
+    };
+    masters.customers.forEach((c) => add(c, false));
+    state.products.forEach((p) => add(p.defaultCustomer ?? '', true));
+    if (customer) add(customer, false);
+    // customers that have items first (A → Z), then the rest (A → Z)
+    return [...by.values()].sort((a, b) => Number(b.items > 0) - Number(a.items > 0) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  }, [masters.customers, state.products, customer]);
+  const custProducts = customer ? state.products.filter((p) => p.defaultCustomer && sameName(p.defaultCustomer, customer)) : [];
+  // a customer with no item in Product Master: nothing to make for them — the form says so in red and cannot be saved
+  // (an item picked from a Sales Order line still goes through: the order says what to make)
+  const fromOrder = !!soNo && soLines.some((l) => findProduct(l.product)?.id === productId);
+  const noItems = !!customer && custProducts.length === 0 && !fromOrder;
+  const itemOptions = custProducts.length ? (custProducts.some((p) => p.id === productId) ? custProducts : [product, ...custProducts]) : state.products;
+  // the bars offered: only the same metal as the item's raw material (a Brass item never offers Aluminium); any size of it can be picked
+  const metal = metalOf(product.material);
+  const matOptions = metal ? materials.filter(([k]) => k === matKey || metalOf(parseMaterialKey(k).material) === metal) : materials;
   const plannedN = Number(planned);
   // where this product starts: Cutting uses raw bar (net of what other job cards already planned); a later process uses our own stock of parts
   const entry = entryStage(pf.of(productId));
@@ -207,12 +243,12 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
   // bars come off the bar count only as typed; the only limit is the bars really in stock
   const errBars = fromParts || bars.trim() === '' ? null : !(barsN >= 0) || !Number.isInteger(barsN) ? 'Enter a whole number' : barsN > stockNow.bars ? `Only ${fmtNum(stockNow.bars)} bars in stock` : null;
   // the weight this job takes from stock: pieces × weight per piece, or typed over
-  const autoKg = !fromParts && plannedN > 0 && Number(weightShown) > 0 ? Math.round(plannedN * Number(weightShown)) / 1000 : 0;
+  const autoKg = !fromParts && plannedN > 0 && Number(weightShown) > 0 ? Math.round(plannedN * Number(weightShown) * 1000) / 1000 : 0;
   const kgShown = kgTyped ?? (autoKg ? String(autoKg) : '');
   const cutKg = fromParts ? 0 : Number(kgShown) || 0;
   // the ONLY stock check: the weight
   const errKg = fromParts ? null : kgShown.trim() === '' ? (planned === '' ? null : 'Enter the total weight') : !(cutKg > 0) ? 'Enter the weight in KG' : cutKg > stockNow.kg + 0.0005 ? `Only ${fmtKg(stockNow.kg)} in stock` : null;
-  const invalid = planned === '' || !!errPlanned || !!errBars || !!errKg || (!fromParts && !(cutKg > 0)) || !(Number(cutLen) > 0);
+  const invalid = noItems || planned === '' || !!errPlanned || !!errBars || !!errKg || (!fromParts && !(cutKg > 0)) || !(Number(cutLen) > 0);
 
   const pickProduct = (id: string) => {
     const p = state.products.find((x) => x.id === id)!;
@@ -220,15 +256,22 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
     setMatKey(materialKey(p.material, p.od));
     setCutLen(String(p.cuttingLength));
     setDieNo(p.dieNo);
-    setWeightG(null);
+    setWeightKg(productKg(p.finishedWeight));
     setKgTyped(null);
+  };
+  // a customer picked: if the item on the form is not one of theirs, their first item takes its place
+  const pickCustomer = (c: string) => {
+    setCustomer(c);
+    if (!c) return;
+    const theirs = state.products.filter((p) => p.defaultCustomer && sameName(p.defaultCustomer, c));
+    if (theirs.length && !theirs.some((p) => p.id === productId)) pickProduct(theirs[0].id);
   };
 
   const submit = async () => {
     let created = '';
     const ok = await withDocNo(doc.custom, () => run(
       async (now) => {
-        const input = { productId, plannedQty: plannedN, customer: customer || undefined, salesOrderNo: soNo || undefined, salesOrderItemId: soNo ? soItemId : undefined, materialKey: matKey, cuttingLength: Number(cutLen), pieceWeightG: Number(weightShown) || undefined, dieNo, machineNo };
+        const input = { productId, plannedQty: plannedN, customer: customer || undefined, salesOrderNo: soNo || undefined, salesOrderItemId: soNo ? soItemId : undefined, materialKey: matKey, cuttingLength: Number(cutLen), pieceWeightG: Number(weightShown) > 0 ? Math.round(Number(weightShown) * 1000) : undefined, dieNo, machineNo };
         created = fromParts ? await api.createJob(input, tsFor(date, now)) : await api.createJobWithStock({ ...input, weightKg: cutKg, bars: barsN }, tsFor(date, now));
       },
       { title: 'Job card created', message: fromParts ? `${plannedN} PCS of ${product.name} taken from our stock — it starts at ${STAGE_LABEL[entry]}.` : `${plannedN} PCS of ${product.name} to cut · ${fmtKg(cutKg)}${barsN ? ` and ${fmtNum(barsN)} bars` : ''} taken from Raw Inventory.` },
@@ -264,13 +307,15 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
           <input className="input" type="date" max={todayISO()} value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
         {canSee('party_names') && (
-          <Field label="Customer" hint="Leave empty to use the product's customer">
-            <select value={customer} onChange={(e) => setCustomer(e.target.value)}>
-              <option value="">{product.defaultCustomer ? `${product.defaultCustomer} (product's customer)` : '— none —'}</option>
-              {[...new Set([...masters.customers, ...(customer ? [customer] : [])])].map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
+          <Field label="Customer" hint={product.defaultCustomer && !customer ? `Empty: all items · the job card takes the item's customer (${product.defaultCustomer})` : 'Pick a customer to see only their items'}>
+            <SearchSelect
+              value={customer}
+              onChange={pickCustomer}
+              emptyLabel="— All customers —"
+              placeholder="Type a customer name…"
+              ariaLabel="Customer"
+              options={customerOptions.map((c) => ({ value: c.name, label: c.name, sub: c.items ? `${c.items} item${c.items === 1 ? '' : 's'}` : 'no items', group: c.items ? 'Customers with items' : 'No items in Product Master' }))}
+            />
           </Field>
         )}
         {openOrders.length > 0 && (
@@ -283,26 +328,37 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
             </select>
           </Field>
         )}
-        <Field label="Item Name" required>
-          <select value={productId} onChange={(e) => pickProduct(e.target.value)}>
-            {state.products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+        <Field
+          label="Item Name"
+          required
+          hint={customer && custProducts.length ? `${custProducts.length} item${custProducts.length === 1 ? '' : 's'} of this customer` : undefined}
+          error={noItems ? `No item for ${customer} in Product Master` : undefined}
+        >
+          {noItems ? (
+            <select className="bad" disabled value="">
+              <option value="">— No item for this customer —</option>
+            </select>
+          ) : (
+            <select value={productId} onChange={(e) => pickProduct(e.target.value)}>
+              {itemOptions.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
         </Field>
-        {!fromParts && (
-        <Field label="Material / Bar OD" required hint={`${fmtKg(stockNow.kg)} · ${fmtNum(stockNow.bars)} bars in stock`}>
+        {!fromParts && !noItems && (
+        <Field label="Material / Bar OD" required hint={`${fmtKg(stockNow.kg)} · ${fmtNum(stockNow.bars)} bars in stock${metal ? ` · only ${materialFamily(product.material)} bars` : ''}`}>
           <select
             value={matKey}
             onChange={(e) => {
               setMatKey(e.target.value);
-              setWeightG(null);
+              setWeightKg(null);
               setKgTyped(null);
             }}
           >
-            {materials.map(([k, a]) => (
+            {matOptions.map(([k, a]) => (
               <option key={k} value={k}>
                 {k.split('|')[0]} — Ø{k.split('|')[1]} ({fmtNum(Math.round(a.kg * 10) / 10)} KG · {fmtNum(a.bars)} bars)
               </option>
@@ -310,31 +366,44 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
           </select>
         </Field>
         )}
-        {!fromParts && (
+        {!fromParts && !noItems && (
         <Field label="Length" required>
           <NumInput
             value={cutLen}
             onChange={(v) => {
               setCutLen(v);
-              setWeightG(null);
+              setWeightKg(null);
             }}
             suffix="mm"
             step="any"
           />
         </Field>
         )}
-        {!fromParts && (
-        <Field label="Weight per piece" hint={autoWeightG ? `Auto from Ø${mat.od} × ${cutLen} mm` : undefined}>
+        {!fromParts && !noItems && (
+        <Field
+          label="Weight per piece"
+          hint={
+            weightInGrams
+              ? `Product Master has ${product.finishedWeight} — read as grams (${weightShown} KG). Correct the Finished Weight in Product Master to ${weightShown} kg.`
+              : weightFromProduct
+              ? `From Product Master (finished weight)${autoWeightKg ? ` · Ø${mat.od} × ${cutLen} mm works out to ${autoWeightKg} KG` : ''}`
+              : weightKg === null && autoWeightKg
+                ? `Auto from Ø${mat.od} × ${cutLen} mm`
+                : undefined
+          }
+        >
           <NumInput
             value={weightShown}
             onChange={(v) => {
-              setWeightG(v);
+              setWeightKg(v);
               setKgTyped(null);
             }}
-            suffix="g"
+            suffix="KG"
+            step="any"
           />
         </Field>
         )}
+        {!noItems && (
         <Field label={fromParts ? `Qty to ${STAGE_LABEL[entry]}` : 'Qty to Cut'} required error={errPlanned} hint={fromParts ? `${fmtNum(partsAvail)} PCS in our stock` : 'Pieces to cut — not limited by the bar count'}>
           <NumInput
             value={planned}
@@ -346,16 +415,19 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
             autoFocus
           />
         </Field>
-        {!fromParts && (
+        )}
+        {!fromParts && !noItems && (
           <Field label="Round Bars Consumed" error={errBars} hint={`Only this many come off the bar count · ${fmtNum(stockNow.bars)} bars in stock`}>
             <NumInput value={bars} onChange={setBars} bad={!!errBars} suffix="bars" />
           </Field>
         )}
-        {!fromParts && (
-          <Field label="Total Weight (KG)" required error={errKg} hint={autoKg && kgTyped === null ? `${fmtNum(plannedN)} × ${weightShown} g · ${fmtKg(stockNow.kg)} in stock` : `Taken from Raw Inventory · ${fmtKg(stockNow.kg)} in stock`}>
+        {!fromParts && !noItems && (
+          <Field label="Total Weight (KG)" required error={errKg} hint={autoKg && kgTyped === null ? `${fmtNum(plannedN)} × ${weightShown} KG · ${fmtKg(stockNow.kg)} in stock` : `Taken from Raw Inventory · ${fmtKg(stockNow.kg)} in stock`}>
             <NumInput value={kgShown} onChange={setKgTyped} bad={!!errKg} suffix="KG" step="any" />
           </Field>
         )}
+        {!noItems && (
+        <>
         <Field label="Die No.">
           <input className="input mono" list="job-die-list" value={dieNo} onChange={(e) => setDieNo(e.target.value)} placeholder="Optional — pick a forging die" />
           <datalist id="job-die-list">
@@ -372,7 +444,22 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
             ))}
           </select>
         </Field>
+        </>
+        )}
       </div>
+
+      {noItems && (
+        <div className="callout err" style={{ marginBottom: 12 }}>
+          <PackageX size={16} />
+          <div style={{ flex: 1 }}>
+            <b>{customer}</b> has no item in Product Master, so a job card cannot be made for them. Add the item in Product Master with
+            Default Customer <b>{customer}</b>, or pick another customer.
+          </div>
+          <button className="btn btn-sm btn-primary" onClick={() => leaveForm('products')}>
+            Product Master
+          </button>
+        </div>
+      )}
 
       {soNo && soLines.length > 0 && (
         <div className={`callout ${soLines.some((l) => findProduct(l.product)) ? 'info' : 'warn'}`} style={{ marginBottom: 12 }}>
@@ -409,7 +496,7 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
         </div>
       )}
 
-      {fromParts ? (
+      {noItems ? null : fromParts ? (
         <div className={`callout ${partsAvail > 0 ? 'info' : 'warn'}`}>
           <PackagePlus size={16} />
           <div style={{ flex: 1 }}>

@@ -655,7 +655,6 @@ select.filter { height: 40px; border: 1px solid var(--border); border-radius: 12
 .table-wrap.scroll-x::-webkit-scrollbar { height: 10px; }
 .table-wrap.scroll-x::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 10px; border: 2px solid var(--surface); }
 @media (min-width: 641px) {
-  .tbl.sticky-cols { min-width: 1120px; }
   .tbl.sticky-cols th:first-child, .tbl.sticky-cols td:first-child { position: sticky; left: 0; z-index: 2; }
   .tbl.sticky-cols th:last-child, .tbl.sticky-cols td:last-child { position: sticky; right: 0; z-index: 2; box-shadow: -10px 0 10px -10px rgba(15, 23, 42, 0.28); }
   .tbl.sticky-cols th:first-child, .tbl.sticky-cols th:last-child { z-index: 3; }
@@ -1828,11 +1827,26 @@ body[data-busy] .tbl .icon-btn, body[data-busy] .icon-actions .icon-btn { opacit
 .so-items-tbl tr.is-sent td { color: var(--text-3); }
 .so-items-tbl tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: var(--surface-2); }
 
-/* Product Master list: every column on one screen — tighter cells, long names / materials wrap instead of widening the table */
-.tbl.fit-tbl th, .tbl.fit-tbl td { padding-left: 10px; padding-right: 10px; }
-.tbl.fit-tbl th { letter-spacing: 0.04em; white-space: normal; vertical-align: bottom; }
-.tbl.fit-tbl td { overflow-wrap: break-word; }
+/* Every list table fits the screen (no left-right scrolling where it can be avoided): tighter cells, headings and long text wrap onto
+   two lines instead of widening the table, and the actions column is only as wide as its icons. Tables you type into (line items,
+   bags) keep their own layout. Phones show tables as cards (below). */
+@media (min-width: 641px) {
+  .tbl:not(.form-tbl):not(.bag-tbl):not(:has(input, select, textarea)) th { white-space: normal; vertical-align: bottom; letter-spacing: 0.04em; padding-left: 10px; padding-right: 10px; }
+  .tbl:not(.form-tbl):not(.bag-tbl):not(:has(input, select, textarea)) td { padding-left: 10px; padding-right: 10px; overflow-wrap: break-word; }
+  .tbl:not(.form-tbl):not(.bag-tbl) td.nowrap:has(> .icon-actions) { min-width: 0; width: 1%; }
+  .tbl .icon-actions { gap: 0; }
+}
+/* Product Master: the product name keeps a readable width */
 .tbl.fit-tbl td:first-child { white-space: nowrap; }
-.tbl.fit-tbl td:nth-child(2) { min-width: 150px; }
-.tbl.fit-tbl td.nowrap:has(> .icon-actions) { min-width: 0; width: 1%; }
-.tbl.fit-tbl .icon-actions { gap: 0; }
+.tbl.products-tbl td:nth-child(2) { min-width: 150px; }
+select.bad, select.bad:disabled { border-color: var(--crit); box-shadow: 0 0 0 4px var(--crit-bg); color: var(--crit); opacity: 1; }
+/* SearchSelect: a drop-down you can type into (customer on New Job Card) */
+.search-select-box { display: flex; align-items: center; gap: 6px; cursor: text; padding-right: 10px; }
+.search-select-box input, .field .search-select-box input:not([type="checkbox"]):not([type="radio"]), .field .search-select-box input:not([type="checkbox"]):not([type="radio"]):focus { flex: 1; min-width: 0; width: auto; height: auto; min-height: 0; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; box-shadow: none; font: inherit; color: inherit; text-overflow: ellipsis; }
+.search-select-box:focus-within { border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-50); }
+.search-select-arrow { flex: none; color: var(--text-3); pointer-events: none; }
+.search-select-clear { flex: none; display: inline-flex; border: 0; background: none; padding: 2px; color: var(--text-3); cursor: pointer; border-radius: 6px; }
+.search-select-clear:hover { color: var(--crit); background: var(--surface-3); }
+.person-row.picked .person-name { color: var(--primary); font-weight: 600; }
+.search-select-group { padding: 10px 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.search-select-group:not(:first-child) { border-top: 1px solid var(--border); margin-top: 4px; }
