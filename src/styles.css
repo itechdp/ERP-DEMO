@@ -1827,3 +1827,12 @@ body[data-busy] .tbl .icon-btn, body[data-busy] .icon-actions .icon-btn { opacit
 .so-items-tbl tbody tr:hover td { background: var(--surface-2); }
 .so-items-tbl tr.is-sent td { color: var(--text-3); }
 .so-items-tbl tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: var(--surface-2); }
+
+/* Product Master list: every column on one screen — tighter cells, long names / materials wrap instead of widening the table */
+.tbl.fit-tbl th, .tbl.fit-tbl td { padding-left: 10px; padding-right: 10px; }
+.tbl.fit-tbl th { letter-spacing: 0.04em; white-space: normal; vertical-align: bottom; }
+.tbl.fit-tbl td { overflow-wrap: break-word; }
+.tbl.fit-tbl td:first-child { white-space: nowrap; }
+.tbl.fit-tbl td:nth-child(2) { min-width: 150px; }
+.tbl.fit-tbl td.nowrap:has(> .icon-actions) { min-width: 0; width: 1%; }
+.tbl.fit-tbl .icon-actions { gap: 0; }

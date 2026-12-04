@@ -1,6 +1,6 @@
 import * as api from '../db/api';
-import { Conf, Write, searchable, canSee, colOk, currentUserName, useAccess } from '../auth/access';
-import { useEffect, useRef, useState } from 'react';
+import { Conf, Write, searchable, searchableCol, canSee, colOk, currentUserName, useAccess } from '../auth/access';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Eye, Package, PackageX, Pencil, Plus, ScrollText, Waypoints, Trash2 } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import { jobDeleteReason, productDeleteReason } from '../store/deletable';
@@ -295,12 +295,46 @@ export function LedgerPage() {
 }
 
 // -------------------------------------------------------- Product Master ---
+/** the base material of a product (Brass, Aluminium, Carbon Steel …): from the Material Master, else guessed from the bar's name */
+export function materialFamily(material: string): string {
+  const fam = findMaterial(material)?.family;
+  if (fam) return fam;
+  const m = material.toLowerCase();
+  if (/brass/.test(m)) return 'Brass';
+  if (/alumin/.test(m)) return 'Aluminium';
+  if (/copper/.test(m)) return 'Copper';
+  if (/stainless|\bss ?\d/.test(m)) return 'Stainless Steel';
+  if (/steel|\ben ?\d|mncr|\bms\b/.test(m)) return 'Steel';
+  return m.trim() ? 'Other' : 'No material';
+}
+const ALL_STEEL = '__steel__';
+
 export function ProductsPage() {
   const { state, openAction, run } = useStore();
   const [deleting, setDeleting] = useState<Product | null>(null);
+  const [q, setQ] = useState('');
+  const [fam, setFam] = useState('all');
   const { canWrite } = useAccess();
   const mgmt = canWrite('products');
-  const pgp = usePaged(state.products, state.products.length);
+  // the base materials on the list, each with how many products use it, A → Z
+  const families = useMemo(() => {
+    const by = new Map<string, number>();
+    for (const p of state.products) {
+      const f = materialFamily(p.material);
+      by.set(f, (by.get(f) ?? 0) + 1);
+    }
+    return [...by.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [state.products]);
+  // Carbon / Alloy / Stainless Steel: one "All Steel" choice too, when there is more than one kind
+  const steel = families.filter((f) => /steel/i.test(f.name));
+  const shown = useMemo(
+    () =>
+      state.products
+        .filter((p) => fam === 'all' || (fam === ALL_STEEL ? /steel/i.test(materialFamily(p.material)) : materialFamily(p.material) === fam))
+        .filter((p) => matches(q, p.name, p.code, searchableCol(p.dieNo, 'product.die_no'), searchable(p.defaultCustomer))),
+    [state.products, q, fam],
+  );
+  const pgp = usePaged(shown, shown.length);
   const add = (
     <button className="btn btn-primary" onClick={() => openAction({ kind: 'product' })}>
       <Plus size={15} /> Add Product
@@ -318,14 +352,30 @@ export function ProductsPage() {
             action={mgmt ? add : undefined}
           />
         ) : (
+        <>
+        <div className="card-head" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Search value={q} onChange={setQ} placeholder="Search product, code, forging die, customer…" />
+          <select value={fam} onChange={(e) => setFam(e.target.value)} className="input" style={{ width: 'auto' }} aria-label="Filter by Material" title="Filter by Material">
+            <option value="all">All Materials</option>
+            {steel.length > 1 && <option value={ALL_STEEL}>All Steel ({steel.reduce((t, f) => t + f.count, 0)})</option>}
+            {families.map((f) => (
+              <option key={f.name} value={f.name}>
+                {f.name} ({f.count})
+              </option>
+            ))}
+          </select>
+          <span className="text-xs muted" style={{ marginLeft: 'auto' }}>{shown.length} of {state.products.length}</span>
+        </div>
+        {shown.length === 0 ? (
+          <div className="empty-row muted" style={{ padding: 24, textAlign: 'center' }}>No product matches — clear the search or pick All Materials.</div>
+        ) : (
         <div className="table-wrap">
-          <table className="tbl">
+          <table className="tbl fit-tbl products-tbl">
             <thead>
               <tr>
                 <th>Code</th>
                 <th>Product</th>
                 <th>Raw Material</th>
-                <th className="r">Cut Length</th>
                 <th className="r">Finished Wt.</th>
                 <Conf col="product.die_no">
                   <th>Forging Die</th>
@@ -334,9 +384,6 @@ export function ProductsPage() {
                 <th>HT Process</th>
                 <Conf g="party_names">
                   <th>Default Customer</th>
-                </Conf>
-                <Conf g="sales_rates">
-                  <th className="r">Sales Rate</th>
                 </Conf>
                 <th className="act">Actions</th>
               </tr>
@@ -350,8 +397,7 @@ export function ProductsPage() {
                     {p.material}
                     <div className="sub">OD {p.od} mm</div>
                   </td>
-                  <td className="r num">{p.cuttingLength} mm</td>
-                  <td className="r num">{p.finishedWeight} kg</td>
+                  <td className="r num nowrap">{p.finishedWeight} kg</td>
                   <Conf col="product.die_no">
                     <td className="mono">{p.dieNo}</td>
                   </Conf>
@@ -364,9 +410,6 @@ export function ProductsPage() {
                   </td>
                   <Conf g="party_names">
                     <td>{p.defaultCustomer || '—'}</td>
-                  </Conf>
-                  <Conf g="sales_rates">
-                    <td className="r num nowrap">{p.salesRate ? `₹ ${p.salesRate.toLocaleString('en-IN')} / pc` : '—'}</td>
                   </Conf>
                   <td className="r nowrap">
                     <div className="icon-actions">
@@ -391,6 +434,8 @@ export function ProductsPage() {
           </table>
               {pgp.pager}
         </div>
+        )}
+        </>
         )}
       </div>
       <Confirm
