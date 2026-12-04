@@ -72,9 +72,10 @@ export interface NavItem {
 
 const flowItem = (s: (typeof FLOW_STEPS)[number]): NavItem => ({ route: s.route, label: s.key === 'forging' ? 'Forging / Manufacturing' : s.label, icon: s.icon });
 // the Instruction page sits just above Heat Treatment
-const WORKFLOW_NAV: NavItem[] = FLOW_STEPS.flatMap((s) => (s.key === 'heatTreatment' ? [{ route: 'instruction', label: 'Instruction', icon: BookOpen }, flowItem(s)] : [flowItem(s)])).concat([{ route: 'production-planning', label: 'Heat Treatment Planning', icon: ListOrdered }, { route: 'furnaces', label: 'Furnace Management', icon: Flame }, { route: 'job-work', label: 'Job Work In', icon: Handshake }, { route: 'job-work-out', label: 'Job Work Out', icon: Send }]);
+const WORKFLOW_NAV: NavItem[] = FLOW_STEPS.flatMap((s) => (s.key === 'heatTreatment' ? [{ route: 'instruction', label: 'Instruction', icon: BookOpen }, flowItem(s)] : [flowItem(s)])).concat([{ route: 'production-planning', label: 'Heat Treatment Planning', icon: ListOrdered }, { route: 'furnaces', label: 'Furnace Management', icon: Flame }]);
 // Task Assignment sits under the Work Hub in the Main Menu, so it is not listed here
-const SALES_NAV: NavItem[] = [{ route: 'customers', label: 'Customers', icon: Users }, ...SALES_PAGES.filter((p) => p.route !== 'task-assignment').map((p) => ({ route: p.route, label: p.label, icon: p.icon }))];
+// (Customers is listed under Accounting)
+const SALES_NAV: NavItem[] = SALES_PAGES.filter((p) => p.route !== 'task-assignment').map((p) => ({ route: p.route, label: p.label, icon: p.icon }));
 const PURCHASE_NAV: NavItem[] = [
   { route: 'purchase-dashboard', label: 'Purchase Dashboard', icon: LayoutGrid },
   { route: 'purchase-requisitions', label: 'Purchase Requisitions', icon: FileText },
@@ -84,7 +85,6 @@ const PURCHASE_NAV: NavItem[] = [
   { route: 'purchase-invoices', label: 'Purchase Invoices', icon: Receipt },
   { route: 'purchase-payments', label: 'Payments', icon: Wallet },
   { route: 'supplier-payables', label: 'Supplier Payables', icon: Landmark },
-  { route: 'suppliers', label: 'Supplier Master', icon: Building2 },
   { route: 'supplier-performance', label: 'Supplier Performance', icon: Gauge },
   { route: 'purchase-reports', label: 'Purchase Reports', icon: FileBarChart },
 ];
@@ -93,6 +93,10 @@ const ACCOUNTING_NAV: NavItem[] = [
   { route: 'account-vouchers', label: 'Account Vouchers', icon: BookOpen },
   { route: 'voucher-approvals', label: 'Voucher Approvals', icon: ClipboardCheck },
   { route: 'accounting-report', label: 'Accounting Report', icon: PieChart },
+  { route: 'customers', label: 'Customers', icon: Users },
+  { route: 'suppliers', label: 'Supplier Master', icon: Building2 },
+  // Job Work as its own sub-menu, as it was in Workflow (same routes, so every link to these pages still works)
+  { route: 'job-work-group', label: 'Job Work', icon: Handshake, children: [{ route: 'job-work', label: 'Job Work In', icon: Handshake }, { route: 'job-work-out', label: 'Job Work Out', icon: Send }] },
 ];
 const REPORT_NAV: NavItem[] = [
   { route: 'traceability', label: 'Job Traceability', icon: Waypoints },
@@ -109,7 +113,7 @@ const DIE_NAV: NavItem[] = [
 const MACHINERY_ITEMS: NavItem[] = [{ route: 'cnc', label: 'CNC', icon: Cpu }, { route: 'vmc', label: 'VMC', icon: Cog }, { route: 'qc', label: 'QC', icon: ShieldCheck }];
 export const ALL_NAV: NavItem[] = [{ route: 'dashboard', label: 'Dashboard', icon: LayoutGrid }, ...WORKFLOW_NAV, ...REPORT_NAV];
 
-// The Workflow list: the process steps, with Heat Treatment (its planning and furnaces), Machinery and Job Work as sub-menus
+// The Workflow list: the process steps, with Heat Treatment (its planning and furnaces) and Machinery as sub-menus (Job Work is under Accounting)
 const workflowItems = (): NavItem[] => {
   const by = (r: string) => WORKFLOW_NAV.find((n) => n.route === r)!;
   return [
@@ -121,7 +125,6 @@ const workflowItems = (): NavItem[] => {
     { route: 'machinery', label: 'Machinery', icon: Wrench, children: MACHINERY_ITEMS },
     by('finished-goods'),
     by('dispatch'),
-    { route: 'job-work-group', label: 'Job Work', icon: Handshake, children: [by('job-work'), by('job-work-out')] },
   ];
 };
 

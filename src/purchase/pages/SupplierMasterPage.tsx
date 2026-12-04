@@ -113,7 +113,7 @@ export function SupplierMasterPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Purchase & Procurement"
+        eyebrow="Accounting"
         title="Supplier Master"
         actions={
           <>

@@ -120,7 +120,7 @@ export function JobWorkOutPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Workflow"
+        eyebrow="Accounting"
         title="Job Work Out"
         actions={
           jw.items.length > 0 ? (
@@ -669,7 +669,7 @@ function OutForm({ entry, items, onClose, onSaved }: { entry: JobWorkOut | null;
   return (
     <>
       <PageHeader
-        eyebrow="Workflow · Job Work Out"
+        eyebrow="Accounting · Job Work Out"
         title={entry ? `Edit ${entry.challanNo || entry.outNo}` : 'Add Job Work Out'}
         actions={
           <>
