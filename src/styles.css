@@ -640,6 +640,16 @@ select.filter { height: 40px; border: 1px solid var(--border); border-radius: 12
 .scrap-sub { color: var(--warn-ink, var(--text-3)); }
 .pkg.scrap { grid-template-columns: 64px minmax(0, 1fr) auto; }
 @media (max-width: 640px) { .pkg.scrap { grid-template-columns: auto minmax(0, 1fr) auto; } }
+/* Job Work Out: crates / boxes still with a party, and the vendor summary */
+.jwo-owing ul { margin: 4px 0 0; padding-left: 18px; }
+.jwo-owing li { margin: 2px 0; }
+.jwo-owing .link-btn { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.tbl.jwo-vendors tr.jwo-vendor td { background: var(--surface-2); border-top: 2px solid var(--border-strong); }
+.tbl.jwo-vendors tr.jwo-entry td { font-size: 12.5px; }
+.tbl.jwo-vendors tr.jwo-entry td:first-child { padding-left: 28px; }
+.bag-tbl.jwo-items { min-width: 520px; }
+.bag-tbl.jwo-items td:first-child { width: 70px; white-space: nowrap; }
+.bag-tbl.jwo-items select { min-width: 84px; }
 /* wide registers: the record number (first column) and the actions (last column) stay in view while the rest scrolls sideways */
 .table-wrap.scroll-x { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .table-wrap.scroll-x::-webkit-scrollbar { height: 10px; }

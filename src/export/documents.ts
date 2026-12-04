@@ -10,7 +10,7 @@ import { jobStages } from '../products/jobStages';
 import type { Dispatch, ERPState, HardnessReport, JobWork, QCRecord, RawMaterialLot } from '../store/types';
 import type { InvoiceDetail, PRDetail, PurchasePayment, RFQDetail, SQDetail, ComparisonMatrix, SupplierPayable } from '../purchase/types';
 import type { OrderLine, OrderRow } from '../salesmod/types';
-import type { JobWorkOut } from '../jobworkout/service';
+import { boxesPending, cratesPending, totalQty, type JobWorkOut } from '../jobworkout/service';
 import { stepLines, type Instruction } from '../instructions/service';
 import { FORM_FORMATS, type SheetSpec, type SheetValue } from './xlsxSheet';
 
@@ -266,19 +266,62 @@ export function payablesSpec(rows: SupplierPayable[], user: string): SheetSpec {
 
 // ---------------------------------------------------------------- workflow
 export function jobWorkOutSpec(j: JobWorkOut, user: string): SheetSpec {
+  const no = j.challanNo || j.outNo;
+  const tot = totalQty(j.items);
+  const back = j.status === 'Received';
+  const status = j.status === 'Sent' ? 'With the party' : j.status === 'Received' ? 'Received back' : j.status;
   return {
-    filename: j.outNo,
-    sheet: j.outNo,
+    filename: no,
+    sheet: no.slice(0, 31),
     form: FORM_FORMATS.jobWorkOut,
-    title: 'Job Work Out Challan',
+    title: 'Job Work Out Delivery Challan',
     info: [
-      [`Challan No :- ${j.outNo}`, `Date :- ${d(j.outDate)}`, `Our Challan Ref :- ${j.challanNo || ''}`],
-      [`Given To :- ${party(j.vendor)}`, `Contact :- ${[j.contact, j.phone].filter(Boolean).join(' · ')}`, `Job Card :- ${j.jobNo || ''}`],
-      [`Due Date :- ${d(j.dueDate)}`, `Status :- ${j.status === 'Sent' ? 'With others' : j.status}`, `Received On :- ${d(j.receivedOn)}`],
+      [`Delivery Challan No :- ${no}`, `Date :- ${d(j.outDate)}`, `Entry No :- ${j.outNo}`],
+      [`Given To :- ${party(j.vendor)}`, `Contact :- ${[j.contact, j.phone].filter(Boolean).join(' · ')}`, `Work to be done :- ${j.process}`],
+      [`Due Date :- ${d(j.dueDate)}`, `Status :- ${status}`, `Received On :- ${d(j.receivedOn)}`],
+      ...(j.partyReturnChallan || j.jobNo ? [[`Party's Return Challan :- ${j.partyReturnChallan}`, ...(j.jobNo ? [`Job Card :- ${j.jobNo}`] : [])]] : []),
     ],
-    widths: [7, 30, 24, 14, 10],
-    blocks: [{ headers: ['Sr. No.', 'Item', 'Work to be done', 'Qty', 'UOM'], align: ['center', 'left', 'left', 'right', 'center'], rows: [{ cells: [1, j.item, j.process, j.qty, j.uom] as SheetValue[] }] }],
-    notes: [...(j.remarks ? [`Remarks : ${j.remarks}`] : []), 'Goods received by the party above in good condition; to be returned on or before the due date.'],
+    // 6 sheet columns: the detail lines take 2 each, so no label is squeezed into a narrow column
+    widths: [8, 30, 14, 14, 14, 14],
+    blocks: [
+      back
+        ? {
+            headers: ['Sr. No.', 'Item', 'Quantity', 'Unit', 'Received'],
+            spans: [1, 2, 1, 1, 1],
+            align: ['center', 'left', 'right', 'center', 'right'],
+            rows: [
+              ...j.items.map((x, i) => ({ cells: [i + 1, x.item, x.qty, x.uom, x.receivedQty ?? x.qty] as SheetValue[] })),
+              ...(tot && j.items.length > 1 ? [{ cells: ['', 'Total', tot.qty, tot.uom, j.items.reduce((t, x) => t + (x.receivedQty ?? x.qty), 0)] as SheetValue[], bold: true }] : []),
+            ],
+          }
+        : {
+            headers: ['Sr. No.', 'Item', 'Quantity', 'Unit'],
+            spans: [1, 3, 1, 1],
+            align: ['center', 'left', 'right', 'center'],
+            rows: [
+              ...j.items.map((x, i) => ({ cells: [i + 1, x.item, x.qty, x.uom] as SheetValue[] })),
+              ...(tot && j.items.length > 1 ? [{ cells: ['', 'Total', tot.qty, tot.uom] as SheetValue[], bold: true }] : []),
+            ],
+          },
+      ...(j.cratesSent || j.boxesSent
+        ? [
+            {
+              heading: 'Plastic Crates & Packing Boxes',
+              headers: ['Returnable packing', 'Sent', 'Returned', 'Pending'],
+              spans: [3, 1, 1, 1],
+              align: ['left', 'right', 'right', 'right'] as ('left' | 'center' | 'right')[],
+              rows: [
+                { cells: ['Plastic Crates', j.cratesSent, j.cratesReturned, cratesPending(j)] as SheetValue[] },
+                { cells: ['Packing Boxes', j.boxesSent, j.boxesReturned, boxesPending(j)] as SheetValue[] },
+              ],
+            },
+          ]
+        : []),
+    ],
+    notes: [
+      ...(j.remarks ? [`Remarks : ${j.remarks}`] : []),
+      `Goods${j.cratesSent || j.boxesSent ? ', plastic crates and packing boxes' : ''} received by the party above in good condition; to be returned on or before the due date.`,
+    ],
     checkedBy: user,
   };
 }

@@ -1,10 +1,27 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Pencil, Plus, Send, Trash2, Undo2 } from 'lucide-react';
+import { ArrowLeft, Boxes, CheckCircle2, Package, Pencil, Plus, Send, Trash2, Undo2, X } from 'lucide-react';
 import { Conf, Write, canSee, currentUserName, searchable } from '../auth/access';
-import { Confirm, Empty, Field, FilterMenu, JobLink, Modal, NumInput, PageHeader, Search } from '../components/ui';
+import { Confirm, Empty, Field, FilterMenu, JobLink, Modal, NumInput, PageHeader, Search, Tabs } from '../components/ui';
 import { fmtDate, fmtNum, matches, todayISO } from '../components/format';
-import { dueLabel, daysLeft, deleteJobWorkOut, saveJobWorkOut, setJobWorkOutStatus, useJobWorkOut, type JobWorkOut, type OutInput, type OutStatus } from '../jobworkout/service';
-import { getProduct } from '../store/engine';
+import {
+  boxesPending,
+  cratesPending,
+  daysLeft,
+  deleteJobWorkOut,
+  dueLabel,
+  itemNames,
+  pendingText,
+  receiveJobWorkOut,
+  saveJobWorkOut,
+  setJobWorkOutStatus,
+  totalQty,
+  turnaroundDays,
+  useJobWorkOut,
+  vendorBalances,
+  type JobWorkOut,
+  type OutInput,
+  type OutStatus,
+} from '../jobworkout/service';
 import { useStore } from '../store/StoreContext';
 import { DocButtons } from '../export/docOutput';
 import * as docs from '../export/documents';
@@ -12,9 +29,14 @@ import { ListButtons } from '../export/docOutput';
 import { FORM_FORMATS } from '../export/xlsxSheet';
 import { usePaged } from '../components/Pager';
 
-const PROCESSES = ['Cutting', 'Forging', 'Trimming', 'Heat Treatment', 'CNC', 'VMC', 'Machining', 'Plating', 'Grinding', 'Other'];
+const PROCESSES = ['Cutting', 'Forging', 'Trimming', 'Heat Treatment', 'CNC Machining', 'VMC', 'Machining', 'Plating', 'Grinding', 'Other'];
 const UOMS = ['PCS', 'KG', 'SET'];
 const statusChip = { Sent: 'chip chip-run', Received: 'chip chip-up', Cancelled: 'chip chip-subtle' } as const;
+const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
+const qtyText = (j: JobWorkOut) => {
+  const t = totalQty(j.items);
+  return t ? `${fmtNum(t.qty)} ${t.uom}` : `${j.items.length} items`;
+};
 
 /** how close the due date is, as a chip: red when late, amber inside the reminder window */
 function DueChip({ j }: { j: JobWorkOut }) {
@@ -28,15 +50,35 @@ function DueChip({ j }: { j: JobWorkOut }) {
   );
 }
 
+/** crates / boxes of one entry: sent, and what is still with the party */
+function Containers({ j }: { j: JobWorkOut }) {
+  if (!j.cratesSent && !j.boxesSent) return <span className="muted">—</span>;
+  const c = cratesPending(j);
+  const b = boxesPending(j);
+  return (
+    <>
+      <div className="nowrap">
+        {j.cratesSent} crate{j.cratesSent === 1 ? '' : 's'} · {j.boxesSent} box{j.boxesSent === 1 ? '' : 'es'}
+      </div>
+      {c || b ? (
+        <span className="chip chip-wait">{[c ? `${c} crate${c === 1 ? '' : 's'}` : '', b ? `${b} box${b === 1 ? '' : 'es'}` : ''].filter(Boolean).join(' · ')} pending</span>
+      ) : (
+        j.status === 'Received' && <span className="chip chip-up">All returned</span>
+      )}
+    </>
+  );
+}
+
 /**
- * Workflow → Job Work Out: work we gave to somebody else. We only note it down — who has it, what, how many, the challan and the due date —
- * and the app reminds us as the due date gets close. Nothing here uses our inventory.
+ * Workflow → Job Work Out: work we gave to somebody else, on our Delivery Challan — one or more items, the plastic crates and packing
+ * boxes it went in, the due date (with reminders), and what came back. Nothing here uses our inventory.
  */
 export function JobWorkOutPage() {
   const { toast } = useStore();
   const jw = useJobWorkOut();
+  const [tab, setTab] = useState<'entries' | 'vendors'>('entries');
   const [q, setQ] = useState('');
-  const [statusF, setStatusF] = useState<'all' | OutStatus | 'late'>('all');
+  const [statusF, setStatusF] = useState<'all' | OutStatus | 'late' | 'pending'>('all');
   const [editing, setEditing] = useState<JobWorkOut | 'new' | null>(null);
   const [receiving, setReceiving] = useState<JobWorkOut | null>(null);
   const [deleting, setDeleting] = useState<JobWorkOut | null>(null);
@@ -44,12 +86,19 @@ export function JobWorkOutPage() {
   const sent = jw.items.filter((j) => j.status === 'Sent');
   const late = sent.filter((j) => (daysLeft(j) ?? 1) < 0);
   const soon = sent.filter((j) => { const n = daysLeft(j); return n !== null && n >= 0 && n <= j.remindDays; });
+  const withPending = jw.items.filter((j) => cratesPending(j) + boxesPending(j) > 0);
+  const vendors = useMemo(() => vendorBalances(jw.items), [jw.items]);
+  const owing = vendors.filter((v) => v.cratesPending + v.boxesPending > 0);
+  const cratesOut = vendors.reduce((t, v) => t + v.cratesPending, 0);
+  const boxesOut = vendors.reduce((t, v) => t + v.boxesPending, 0);
 
   const rows = useMemo(
     () =>
       jw.items
-        .filter((j) => (statusF === 'all' ? true : statusF === 'late' ? j.status === 'Sent' && (daysLeft(j) ?? 1) < 0 : j.status === statusF))
-        .filter((j) => matches(q, j.outNo, j.item, j.process, j.challanNo, j.jobNo, searchable(j.vendor)))
+        .filter((j) =>
+          statusF === 'all' ? true : statusF === 'late' ? j.status === 'Sent' && (daysLeft(j) ?? 1) < 0 : statusF === 'pending' ? cratesPending(j) + boxesPending(j) > 0 : j.status === statusF,
+        )
+        .filter((j) => matches(q, j.outNo, itemNames(j), j.process, j.challanNo, j.partyReturnChallan, j.jobNo, searchable(j.vendor)))
         // open work first, the nearest due date at the top
         .sort((a, b) => (a.status === 'Sent' ? 0 : 1) - (b.status === 'Sent' ? 0 : 1) || (a.dueDate || '9999').localeCompare(b.dueDate || '9999') || b.id - a.id),
     [jw.items, statusF, q],
@@ -70,8 +119,66 @@ export function JobWorkOutPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Workflow" title="Job Work Out" actions={jw.items.length > 0 ? <><ListButtons doc={() => ({ filename: 'Job-Work-Out', title: 'Job Work Out', form: FORM_FORMATS.jobWorkOut, rows: rows.map((j) => ({ no: j.outNo, date: j.outDate, vendor: j.vendor, item: j.item, process: j.process, qty: j.qty, uom: j.uom, challan: j.challanNo, due: j.dueDate, status: j.status === 'Sent' ? 'With others' : j.status === 'Received' ? 'Received back' : j.status, back: j.receivedOn })), cols: [{ label: 'Entry', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'Given To', key: 'vendor', width: 24 }, { label: 'Item', key: 'item', width: 24 }, { label: 'Work', key: 'process' }, { label: 'Qty', key: 'qty', kind: 'num' }, { label: 'UOM', key: 'uom' }, { label: 'Challan', key: 'challan' }, { label: 'Due', key: 'due', kind: 'date' }, { label: 'Status', key: 'status' }, { label: 'Received On', key: 'back', kind: 'date' }] })} />{add}</> : undefined} />
+      <PageHeader
+        eyebrow="Workflow"
+        title="Job Work Out"
+        actions={
+          jw.items.length > 0 ? (
+            <>
+              <ListButtons
+                doc={() => ({
+                  filename: 'Job-Work-Out',
+                  title: 'Job Work Out',
+                  form: FORM_FORMATS.jobWorkOut,
+                  rows: rows.map((j) => ({ no: j.outNo, dc: j.challanNo, date: j.outDate, vendor: j.vendor, item: itemNames(j), process: j.process, qty: totalQty(j.items)?.qty ?? '', uom: totalQty(j.items)?.uom ?? 'MIXED', crates: j.cratesSent, cratesBack: j.cratesReturned, boxes: j.boxesSent, boxesBack: j.boxesReturned, due: j.dueDate, status: j.status === 'Sent' ? 'With others' : j.status === 'Received' ? 'Received back' : j.status, back: j.receivedOn, party: j.partyReturnChallan, days: turnaroundDays(j) ?? '' })),
+                  cols: [
+                    { label: 'Entry', key: 'no' },
+                    { label: 'Delivery Challan', key: 'dc' },
+                    { label: 'Date', key: 'date', kind: 'date' },
+                    { label: 'Given To', key: 'vendor', width: 24 },
+                    { label: 'Items', key: 'item', width: 28 },
+                    { label: 'Work', key: 'process' },
+                    { label: 'Qty', key: 'qty', kind: 'num' },
+                    { label: 'UOM', key: 'uom' },
+                    { label: 'Crates Sent', key: 'crates', kind: 'num' },
+                    { label: 'Crates Back', key: 'cratesBack', kind: 'num' },
+                    { label: 'Boxes Sent', key: 'boxes', kind: 'num' },
+                    { label: 'Boxes Back', key: 'boxesBack', kind: 'num' },
+                    { label: 'Due', key: 'due', kind: 'date' },
+                    { label: 'Status', key: 'status' },
+                    { label: 'Received On', key: 'back', kind: 'date' },
+                    { label: 'Party Challan', key: 'party' },
+                    { label: 'Days', key: 'days', kind: 'num' },
+                  ],
+                  totals: ['crates', 'cratesBack', 'boxes', 'boxesBack'],
+                })}
+              />
+              {add}
+            </>
+          ) : undefined
+        }
+      />
       {jw.error && <div className="callout warn" style={{ marginBottom: 16 }}>{jw.error}</div>}
+
+      {/* crates / boxes still with a party: one line per vendor */}
+      {owing.length > 0 && (
+        <div className="callout warn jwo-owing" style={{ marginBottom: 16 }}>
+          <Package size={16} />
+          <div>
+            <b>Crates / boxes not returned yet</b>
+            <ul>
+              {owing.map((v) => (
+                <li key={v.vendor}>
+                  <button type="button" className="link-btn" onClick={() => { setTab('entries'); setStatusF('pending'); setQ(canSee('party_names') ? v.vendor : ''); }}>
+                    {pendingText(v)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
       <div className="fstats">
         <div className="fstat fstat-run">
           <span>With others</span>
@@ -89,123 +196,165 @@ export function JobWorkOutPage() {
           <span>Received back</span>
           <b>{jw.items.filter((j) => j.status === 'Received').length}</b>
         </div>
+        <div className={`fstat ${cratesOut + boxesOut ? 'fstat-hold' : ''}`}>
+          <span>Crates / Boxes pending</span>
+          <b>
+            {cratesOut} <small>crates</small> · {boxesOut} <small>boxes</small>
+          </b>
+        </div>
       </div>
 
-      <div className="card">
-        {!jw.loaded ? (
-          <div className="card-center-msg">Loading…</div>
-        ) : jw.items.length === 0 ? (
-          <Empty icon={Send} title="No job work given out yet" text="Note down the work you give to somebody else — who has it, what, how many and when it is due. You get a reminder as the due date gets close." action={add} />
-        ) : (
-          <>
-            <div className="toolbar">
-              <Search value={q} onChange={setQ} placeholder={canSee('party_names') ? 'Search entry, vendor, item, challan…' : 'Search entry, item, challan…'} />
-              <FilterMenu
-                groups={[
-                  {
-                    label: 'Status',
-                    value: statusF,
-                    onChange: (v) => setStatusF(v as typeof statusF),
-                    options: [
-                      { value: 'all', label: 'All', count: jw.items.length },
-                      { value: 'Sent', label: 'With others', count: sent.length },
-                      { value: 'late', label: 'Overdue', count: late.length },
-                      { value: 'Received', label: 'Received back', count: jw.items.filter((j) => j.status === 'Received').length },
-                      { value: 'Cancelled', label: 'Cancelled', count: jw.items.filter((j) => j.status === 'Cancelled').length },
-                    ],
-                  },
-                ]}
-              />
-            </div>
-            {rows.length === 0 ? (
-              <Empty icon={Send} title="No matches" text="Try a different search or filter." />
-            ) : (
-              <div className="table-wrap">
-                <table className="tbl compact">
-                  <thead>
-                    <tr>
-                      <th>Entry</th>
-                      <Conf g="party_names">
-                        <th>Given to</th>
-                      </Conf>
-                      <th>Item / Work</th>
-                      <th className="r">Qty</th>
-                      <th>Challan</th>
-                      <th>Due</th>
-                      <th>Status</th>
-                      <th className="act">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pg.rows.map((j) => (
-                      <tr key={j.id}>
-                        <td className="nowrap">
-                          <div className="mono strong">{j.outNo}</div>
-                          <div className="sub">{fmtDate(j.outDate)}</div>
-                        </td>
-                        <Conf g="party_names">
-                          <td>
-                            <div className="strong">{j.vendor || '—'}</div>
-                            <div className="sub">{[j.contact, j.phone].filter(Boolean).join(' · ')}</div>
-                          </td>
-                        </Conf>
-                        <td>
-                          <div className="strong">{j.item}</div>
-                          <div className="sub">
-                            {j.process}
-                            {j.jobNo ? <> {j.process ? '· ' : ''}<JobLink jobNo={j.jobNo} /></> : null}
-                          </div>
-                        </td>
-                        <td className="r num nowrap">
-                          {fmtNum(j.qty)} {j.uom}
-                          {j.status === 'Received' && j.receivedQty != null && j.receivedQty !== j.qty && <div className="sub">{fmtNum(j.receivedQty)} back</div>}
-                        </td>
-                        <td>{j.challanNo || '—'}</td>
-                        <td>
-                          <DueChip j={j} />
-                        </td>
-                        <td className="nowrap">
-                          <span className={statusChip[j.status]}>{j.status === 'Sent' ? 'With others' : j.status === 'Received' ? 'Received back' : 'Cancelled'}</span>
-                          {j.status === 'Received' && j.receivedOn && <div className="sub">{fmtDate(j.receivedOn)}</div>}
-                        </td>
-                        <td className="r nowrap">
-                          <Write res="job_work_out">
-                            <div className="icon-actions">
-                              <DocButtons compact build={(u) => docs.jobWorkOutSpec(j, u)} />
-                              {j.status === 'Sent' ? (
-                                <button className="btn btn-subtle btn-sm" onClick={() => setReceiving(j)}>
-                                  <CheckCircle2 size={14} /> Received
-                                </button>
-                              ) : (
-                                <button className="icon-btn" title="Mark as with others again" aria-label={`Reopen ${j.outNo}`} onClick={() => void setJobWorkOutStatus(j.id, 'Sent').then(jw.reload).catch(fail('Could not update the entry'))}>
-                                  <Undo2 size={16} />
-                                </button>
-                              )}
-                              <button className="icon-btn" title="Edit" aria-label={`Edit ${j.outNo}`} onClick={() => setEditing(j)}>
-                                <Pencil size={16} />
-                              </button>
-                              <button className="icon-btn danger" title="Delete" aria-label={`Delete ${j.outNo}`} onClick={() => setDeleting(j)}>
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          </Write>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {pg.pager}
+      {jw.items.length > 0 && (
+        <div style={{ marginBottom: 16 }}>
+          <Tabs value={tab} onChange={setTab} items={[{ value: 'entries', label: 'Challans', count: jw.items.length }, { value: 'vendors', label: 'Vendor Summary', count: vendors.length }]} />
+        </div>
+      )}
+
+      {tab === 'vendors' && jw.items.length > 0 ? (
+        <VendorSummary list={jw.items} />
+      ) : (
+        <div className="card">
+          {!jw.loaded ? (
+            <div className="card-center-msg">Loading…</div>
+          ) : jw.items.length === 0 ? (
+            <Empty icon={Send} title="No job work given out yet" text="Note down the work you give to somebody else — who has it, which items, how many, the crates and boxes it went in, and when it is due. You get a reminder as the due date gets close." action={add} />
+          ) : (
+            <>
+              <div className="toolbar">
+                <Search value={q} onChange={setQ} placeholder={canSee('party_names') ? 'Search challan, vendor, item…' : 'Search challan, item…'} />
+                <FilterMenu
+                  groups={[
+                    {
+                      label: 'Status',
+                      value: statusF,
+                      onChange: (v) => setStatusF(v as typeof statusF),
+                      options: [
+                        { value: 'all', label: 'All', count: jw.items.length },
+                        { value: 'Sent', label: 'With others', count: sent.length },
+                        { value: 'late', label: 'Overdue', count: late.length },
+                        { value: 'pending', label: 'Crates / boxes pending', count: withPending.length },
+                        { value: 'Received', label: 'Received back', count: jw.items.filter((j) => j.status === 'Received').length },
+                        { value: 'Cancelled', label: 'Cancelled', count: jw.items.filter((j) => j.status === 'Cancelled').length },
+                      ],
+                    },
+                  ]}
+                />
               </div>
-            )}
-          </>
-        )}
-      </div>
+              {rows.length === 0 ? (
+                <Empty icon={Send} title="No matches" text="Try a different search or filter." />
+              ) : (
+                <div className="table-wrap">
+                  <table className="tbl compact">
+                    <thead>
+                      <tr>
+                        <th>Delivery Challan</th>
+                        <Conf g="party_names">
+                          <th>Given to</th>
+                        </Conf>
+                        <th>Items / Work</th>
+                        <th className="r">Qty</th>
+                        <th>Crates / Boxes</th>
+                        <th>Due</th>
+                        <th>Status</th>
+                        <th className="act">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pg.rows.map((j) => {
+                        const td = turnaroundDays(j);
+                        const pend = cratesPending(j) + boxesPending(j);
+                        return (
+                          <tr key={j.id}>
+                            <td className="nowrap">
+                              <div className="mono strong">{j.challanNo || j.outNo}</div>
+                              <div className="sub">
+                                {j.challanNo ? `${j.outNo} · ` : ''}
+                                {fmtDate(j.outDate)}
+                              </div>
+                            </td>
+                            <Conf g="party_names">
+                              <td>
+                                <div className="strong">{j.vendor || '—'}</div>
+                                <div className="sub">{[j.contact, j.phone].filter(Boolean).join(' · ')}</div>
+                              </td>
+                            </Conf>
+                            <td>
+                              <div className="strong" title={j.items.map((x) => `${x.item}: ${fmtNum(x.qty)} ${x.uom}`).join('\n')}>
+                                {j.items[0]?.item}
+                                {j.items.length > 1 && <span className="muted"> + {j.items.length - 1} more</span>}
+                              </div>
+                              <div className="sub">
+                                {j.process}
+                                {j.jobNo ? <> {j.process ? '· ' : ''}<JobLink jobNo={j.jobNo} /></> : null}
+                              </div>
+                            </td>
+                            <td className="r num nowrap">
+                              {qtyText(j)}
+                              {j.status === 'Received' && j.receivedQty != null && j.receivedQty !== j.qty && totalQty(j.items) && <div className="sub">{fmtNum(j.receivedQty)} back</div>}
+                            </td>
+                            <td>
+                              <Containers j={j} />
+                            </td>
+                            <td>
+                              <DueChip j={j} />
+                            </td>
+                            <td className="nowrap">
+                              <span className={statusChip[j.status]}>{j.status === 'Sent' ? 'With others' : j.status === 'Received' ? 'Received back' : 'Cancelled'}</span>
+                              {j.status === 'Received' && j.receivedOn && (
+                                <div className="sub">
+                                  {fmtDate(j.receivedOn)}
+                                  {td != null ? ` · ${days(td)}` : ''}
+                                </div>
+                              )}
+                              {j.status === 'Sent' && td != null && <div className="sub">Away {days(td)}</div>}
+                            </td>
+                            <td className="r nowrap">
+                              <div className="icon-actions">
+                                <DocButtons compact build={(u) => docs.jobWorkOutSpec(j, u)} />
+                                <Write res="job_work_out">
+                                  {j.status === 'Sent' ? (
+                                    <button className="btn btn-subtle btn-sm" onClick={() => setReceiving(j)}>
+                                      <CheckCircle2 size={14} /> Received Back
+                                    </button>
+                                  ) : (
+                                    <>
+                                      {j.status === 'Received' && pend > 0 && (
+                                        <button className="btn btn-subtle btn-sm" title="Record crates / boxes that came back later" onClick={() => setReceiving(j)}>
+                                          <Boxes size={14} /> Crates Back
+                                        </button>
+                                      )}
+                                      <button className="icon-btn" title="Mark as with others again" aria-label={`Reopen ${j.outNo}`} onClick={() => void setJobWorkOutStatus(j.id, 'Sent').then(jw.reload).catch(fail('Could not update the entry'))}>
+                                        <Undo2 size={16} />
+                                      </button>
+                                    </>
+                                  )}
+                                  <button className="icon-btn" title="Edit" aria-label={`Edit ${j.outNo}`} onClick={() => setEditing(j)}>
+                                    <Pencil size={16} />
+                                  </button>
+                                  <button className="icon-btn danger" title="Delete" aria-label={`Delete ${j.outNo}`} onClick={() => setDeleting(j)}>
+                                    <Trash2 size={16} />
+                                  </button>
+                                </Write>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  {pg.pager}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {receiving && <ReceiveModal entry={receiving} onClose={() => setReceiving(null)} onDone={async () => { setReceiving(null); await jw.reload(); }} />}
       <Confirm
         open={!!deleting}
         title="Delete job work out"
-        message={deleting ? `Delete ${deleting.outNo} · ${deleting.item}?` : ''}
+        message={deleting ? `Delete ${deleting.challanNo || deleting.outNo} · ${itemNames(deleting)}?` : ''}
         confirmLabel="Delete"
         tone="danger"
         onConfirm={() => {
@@ -214,7 +363,7 @@ export function JobWorkOutPage() {
           setDeleting(null);
           void deleteJobWorkOut(d.id)
             .then(async () => {
-              toast({ kind: 'success', title: 'Entry deleted', message: d.outNo });
+              toast({ kind: 'success', title: 'Entry deleted', message: d.challanNo || d.outNo });
               await jw.reload();
             })
             .catch(fail('Could not delete'));
@@ -225,98 +374,294 @@ export function JobWorkOutPage() {
   );
 }
 
-/** the work came back: the date and the quantity that came back */
+// ============================================================== per vendor: crates / boxes and turnaround ===
+function VendorSummary({ list }: { list: JobWorkOut[] }) {
+  const vendors = vendorBalances(list);
+  if (!vendors.length) return <div className="card"><Empty icon={Send} title="Nothing to sum up" text="Only cancelled entries so far." /></div>;
+  return (
+    <div className="card">
+      <div className="card-head">
+        <div>
+          <h3>Vendor Summary</h3>
+          <div className="sub">Crates and boxes sent, returned and pending, and how long the work was away — per vendor.</div>
+        </div>
+      </div>
+      <div className="table-wrap">
+        <table className="tbl compact jwo-vendors">
+          <thead>
+            <tr>
+              <th>Vendor / Challan</th>
+              <th>Sent</th>
+              <th>Returned</th>
+              <th className="r">Duration</th>
+              <th className="r">Crates (sent / back)</th>
+              <th className="r">Boxes (sent / back)</th>
+              <th className="r">Pending</th>
+            </tr>
+          </thead>
+          <tbody>
+            {vendors.map((v) => (
+              <VendorRows key={v.vendor} v={v} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function VendorRows({ v }: { v: ReturnType<typeof vendorBalances>[number] }) {
+  const pend = v.cratesPending + v.boxesPending;
+  return (
+    <>
+      <tr className={`jwo-vendor ${pend ? 'st-warn' : ''}`}>
+        <td>
+          <div className="strong">{v.vendor}</div>
+          <div className="sub">
+            {v.entries.length} challan{v.entries.length === 1 ? '' : 's'}
+            {v.open ? ` · ${v.open} with them` : ''}
+          </div>
+        </td>
+        <td className="nowrap">{v.lastSent ? <span className="sub">last {fmtDate(v.lastSent)}</span> : '—'}</td>
+        <td />
+        <td className="r nowrap">{v.avgDays != null ? <span className="sub">avg {days(v.avgDays)}</span> : <span className="muted">—</span>}</td>
+        <td className="r num strong">
+          {v.cratesSent} / {v.cratesReturned}
+        </td>
+        <td className="r num strong">
+          {v.boxesSent} / {v.boxesReturned}
+        </td>
+        <td className="r nowrap">{pend ? <span className="chip chip-wait">{pendingText({ ...v, vendor: '' }).replace(/ pending at $/, '')} pending</span> : <span className="chip chip-up">All returned</span>}</td>
+      </tr>
+      {v.entries.map((j) => {
+        const d = turnaroundDays(j);
+        const c = cratesPending(j);
+        const b = boxesPending(j);
+        return (
+          <tr key={j.id} className="jwo-entry">
+            <td>
+              <span className="mono">{j.challanNo || j.outNo}</span>
+              <span className="sub"> · {j.items[0]?.item}{j.items.length > 1 ? ` + ${j.items.length - 1}` : ''}</span>
+            </td>
+            <td className="nowrap">{fmtDate(j.outDate)}</td>
+            <td className="nowrap">
+              {j.status === 'Received' && j.receivedOn ? fmtDate(j.receivedOn) : <span className="muted">With them</span>}
+              {j.partyReturnChallan && <div className="sub mono">{j.partyReturnChallan}</div>}
+            </td>
+            <td className="r nowrap">{d != null ? (j.status === 'Received' ? days(d) : <span className="muted">{days(d)} so far</span>) : '—'}</td>
+            <td className="r num">
+              {j.cratesSent} / {j.cratesReturned}
+            </td>
+            <td className="r num">
+              {j.boxesSent} / {j.boxesReturned}
+            </td>
+            <td className="r nowrap">{c || b ? <span className="loss">{[c ? `${c} crate${c === 1 ? '' : 's'}` : '', b ? `${b} box${b === 1 ? '' : 'es'}` : ''].filter(Boolean).join(' · ')}</span> : <span className="muted">—</span>}</td>
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+
+// ============================================================== received back ===
+/**
+ * The work came back: the date, the party's return challan, what came back of each item, and the crates / boxes returned.
+ * Opened again on a received entry ("Crates Back") it records crates / boxes that came back later (the totals so far).
+ */
 function ReceiveModal({ entry, onClose, onDone }: { entry: JobWorkOut; onClose: () => void; onDone: () => void | Promise<void> }) {
   const { toast } = useStore();
-  const [date, setDate] = useState(todayISO());
-  const [qty, setQty] = useState(String(entry.qty));
+  const again = entry.status === 'Received';
+  const [date, setDate] = useState(entry.receivedOn || todayISO());
+  const [party, setParty] = useState(entry.partyReturnChallan);
+  const [qtys, setQtys] = useState<string[]>(entry.items.map((x) => String(x.receivedQty ?? x.qty)));
+  const [crates, setCrates] = useState(String(again ? entry.cratesReturned : entry.cratesSent));
+  const [boxes, setBoxes] = useState(String(again ? entry.boxesReturned : entry.boxesSent));
   const [busy, setBusy] = useState(false);
+
+  const c = Number(crates || 0);
+  const b = Number(boxes || 0);
+  const cBad = !Number.isInteger(c) || c < 0 || c > entry.cratesSent;
+  const bBad = !Number.isInteger(b) || b < 0 || b > entry.boxesSent;
+  const qBad = qtys.some((x) => x.trim() !== '' && !(Number(x) >= 0));
+  const left = { vendor: entry.vendor || 'the party', cratesPending: cBad ? 0 : entry.cratesSent - c, boxesPending: bBad ? 0 : entry.boxesSent - b };
+  const valid = !!date && date >= entry.outDate && !cBad && !bBad && !qBad;
+
   const save = async () => {
     setBusy(true);
     try {
-      await setJobWorkOutStatus(entry.id, 'Received', date, Number(qty) > 0 ? Number(qty) : undefined);
-      toast({ kind: 'success', title: 'Marked as received back', message: entry.outNo });
+      await receiveJobWorkOut(entry.id, {
+        receivedOn: date,
+        partyReturnChallan: party.trim(),
+        cratesReturned: c,
+        boxesReturned: b,
+        items: entry.items.map((x, i) => ({ line: x.line, receivedQty: qtys[i].trim() === '' ? undefined : Number(qtys[i]) })),
+      });
+      const pt = pendingText(left);
+      toast({ kind: pt ? 'info' : 'success', title: again ? 'Return updated' : 'Marked as received back', message: pt ? `${entry.challanNo || entry.outNo} · ${pt}` : entry.challanNo || entry.outNo });
       await onDone();
     } catch (e) {
       toast({ kind: 'error', title: 'Could not update the entry', message: e instanceof Error ? e.message : String(e) });
       setBusy(false);
     }
   };
+
   return (
     <Modal
       dialog
       open
       onClose={onClose}
-      title={`Received back — ${entry.outNo}`}
+      size="lg"
+      icon={again ? Boxes : CheckCircle2}
+      title={`${again ? 'Crates / boxes back' : 'Received back'} — ${entry.challanNo || entry.outNo}`}
+      subtitle={canSee('party_names') && entry.vendor ? `From ${entry.vendor}` : undefined}
       footer={
         <>
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn btn-primary" disabled={busy || !date} onClick={() => void save()}>
+          <button className="btn btn-primary" disabled={busy || !valid} onClick={() => void save()}>
             Save
           </button>
         </>
       }
     >
-      <div className="form-grid">
-        <Field label="Received on" required>
-          <input className="input" type="date" max={todayISO()} value={date} onChange={(e) => setDate(e.target.value)} />
+      <div className="form-grid three">
+        <Field label="Received on" required error={date && date < entry.outDate ? `Cannot be before ${fmtDate(entry.outDate)}` : null}>
+          <input className="input" type="date" min={entry.outDate} max={todayISO()} value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
-        <Field label="Quantity received" hint={`${fmtNum(entry.qty)} ${entry.uom} were given`}>
-          <NumInput value={qty} onChange={setQty} suffix={entry.uom} step="any" />
+        <Field label="Party's Return Challan No." hint="Their challan for the goods sent back">
+          <input className="input mono" value={party} onChange={(e) => setParty(e.target.value)} placeholder="e.g. DE/RC/045" />
         </Field>
       </div>
+
+      {!again && (
+        <>
+          <div className="section-label">Items received</div>
+          <div className="bag-scroll">
+            <table className="bag-tbl big jwo-items">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Item</th>
+                  <th>Sent</th>
+                  <th>Received</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entry.items.map((x, i) => (
+                  <tr key={x.line}>
+                    <td className="muted">{i + 1}</td>
+                    <td className="strong">{x.item}</td>
+                    <td className="num muted nowrap">
+                      {fmtNum(x.qty)} {x.uom}
+                    </td>
+                    <td>
+                      <NumInput value={qtys[i]} onChange={(v) => setQtys((l) => l.map((y, k) => (k === i ? v : y)))} suffix={x.uom} step="any" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      <div className="section-label">Plastic crates & packing boxes</div>
+      {entry.cratesSent + entry.boxesSent === 0 ? (
+        <div className="muted text-xs">No crates or boxes were sent with this challan.</div>
+      ) : (
+        <>
+          <div className="form-grid three">
+            <Field label="Crates Returned (Qty)" hint={`${entry.cratesSent} sent — total returned so far`} error={cBad ? `0 to ${entry.cratesSent}` : null}>
+              <NumInput value={crates} onChange={setCrates} suffix="crates" readOnly={entry.cratesSent === 0} />
+            </Field>
+            <Field label="Boxes Returned (Qty)" hint={`${entry.boxesSent} sent — total returned so far`} error={bBad ? `0 to ${entry.boxesSent}` : null}>
+              <NumInput value={boxes} onChange={setBoxes} suffix="boxes" readOnly={entry.boxesSent === 0} />
+            </Field>
+          </div>
+          {!cBad && !bBad && (
+            <div className={`callout ${left.cratesPending + left.boxesPending ? 'warn' : 'ok'}`} style={{ marginTop: 12 }}>
+              <Package size={16} />
+              <div>{pendingText(left) || 'All crates and boxes returned.'}</div>
+            </div>
+          )}
+        </>
+      )}
     </Modal>
   );
 }
 
-/** suggested number: JWO-<year>-0001, 0002 … (the database still refuses a number that is already used) */
-function suggestNo(list: JobWorkOut[]) {
-  const y = new Date().getFullYear();
-  const re = new RegExp(`^JWO-${y}-(\\d+)$`);
-  const max = list.reduce((m, r) => Math.max(m, Number(re.exec(r.outNo)?.[1] ?? 0)), 0);
-  return `JWO-${y}-${String(max + 1).padStart(4, '0')}`;
+// ============================================================== add / edit ===
+/** suggested number from a series: <prefix>-<year>-0001, 0002 … (the database still refuses a number that is already used) */
+function suggest(list: string[], prefix: string, year = new Date().getFullYear()) {
+  const re = new RegExp(`^${prefix}-${year}-(\\d+)$`);
+  const max = list.reduce((m, no) => Math.max(m, Number(re.exec(no)?.[1] ?? 0)), 0);
+  return `${prefix}-${year}-${String(max + 1).padStart(4, '0')}`;
 }
 
+interface ItemRow {
+  item: string;
+  qty: string;
+  uom: string;
+}
+const blankItem = (uom = 'PCS'): ItemRow => ({ item: '', qty: '', uom });
+
 function OutForm({ entry, items, onClose, onSaved }: { entry: JobWorkOut | null; items: JobWorkOut[]; onClose: () => void; onSaved: () => void | Promise<void> }) {
-  const { state, masters, toast } = useStore();
+  const { masters, toast } = useStore();
   const [f, setF] = useState({
-    outNo: entry?.outNo ?? suggestNo(items),
+    outNo: entry?.outNo ?? suggest(items.map((x) => x.outNo), 'JWO'),
+    // a new challan gets the next number of its own series; an older entry keeps what it had
+    challanNo: entry ? entry.challanNo : suggest(items.map((x) => x.challanNo), 'JWO-DC', Number(todayISO().slice(0, 4))),
     outDate: entry?.outDate ?? todayISO(),
     vendor: canSee('party_names') ? entry?.vendor ?? '' : entry ? '—' : '',
     contact: entry?.contact ?? '',
     phone: entry?.phone ?? '',
-    jobNo: entry?.jobNo ?? '',
-    item: entry?.item ?? '',
     process: entry?.process ?? '',
-    qty: entry ? String(entry.qty) : '',
-    uom: entry?.uom ?? 'PCS',
-    challanNo: entry?.challanNo ?? '',
     dueDate: entry?.dueDate ?? '',
     remindDays: String(entry?.remindDays ?? 2),
     charges: entry?.charges != null ? String(entry.charges) : '',
     remarks: entry?.remarks ?? '',
+    cratesSent: entry ? String(entry.cratesSent || '') : '',
+    boxesSent: entry ? String(entry.boxesSent || '') : '',
   });
+  const [rows, setRows] = useState<ItemRow[]>(entry?.items.length ? entry.items.map((x) => ({ item: x.item, qty: String(x.qty), uom: x.uom })) : [blankItem()]);
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
-  const valid = f.vendor.trim() !== '' && f.item.trim() !== '' && Number(f.qty) > 0 && (!f.dueDate || f.dueDate >= f.outDate);
+  const setRow = (i: number, patch: Partial<ItemRow>) => setRows((l) => l.map((r, k) => (k === i ? { ...r, ...patch } : r)));
 
-  // picking one of our job cards fills the item
-  const pickJob = (no: string) => {
-    const job = state.jobs.find((j) => j.jobNo === no);
-    setF((x) => ({ ...x, jobNo: no, item: job && !x.item ? getProduct(state, job.productId).name : x.item }));
-  };
+  const rowErr = rows.map((r) => (!r.item.trim() ? 'Enter the item' : !(Number(r.qty) > 0) ? 'Enter the quantity' : null));
+  const count = (v: string) => (v.trim() === '' ? 0 : Number(v));
+  const cs = count(f.cratesSent);
+  const bs = count(f.boxesSent);
+  const cErr = !Number.isInteger(cs) || cs < 0 ? 'Whole number' : entry && cs < entry.cratesReturned ? `${entry.cratesReturned} already returned` : null;
+  const bErr = !Number.isInteger(bs) || bs < 0 ? 'Whole number' : entry && bs < entry.boxesReturned ? `${entry.boxesReturned} already returned` : null;
+  const total = totalQty(rows.filter((r) => Number(r.qty) > 0).map((r) => ({ qty: Number(r.qty), uom: r.uom })));
+  const valid = f.vendor.trim() !== '' && rowErr.every((e) => !e) && !cErr && !bErr && (!f.dueDate || f.dueDate >= f.outDate);
 
   const save = async () => {
     setBusy(true);
     try {
-      const input: OutInput = { ...f, qty: Number(f.qty), remindDays: Math.max(0, Math.floor(Number(f.remindDays)) || 0), charges: f.charges.trim() === '' ? undefined : Number(f.charges) };
+      const input: OutInput = {
+        outNo: f.outNo,
+        challanNo: f.challanNo.trim(),
+        outDate: f.outDate,
+        vendor: f.vendor,
+        contact: f.contact,
+        phone: f.phone,
+        process: f.process,
+        dueDate: f.dueDate,
+        remindDays: Math.max(0, Math.floor(Number(f.remindDays)) || 0),
+        charges: f.charges.trim() === '' ? undefined : Number(f.charges),
+        remarks: f.remarks,
+        cratesSent: cs,
+        boxesSent: bs,
+        items: rows.map((r) => ({ item: r.item.trim(), qty: Number(r.qty), uom: r.uom })),
+      };
       await saveJobWorkOut(entry?.id ?? null, input, currentUserName());
-      toast({ kind: 'success', title: entry ? 'Entry updated' : 'Entry saved', message: f.outNo || f.item });
+      toast({ kind: 'success', title: entry ? 'Challan updated' : 'Challan saved', message: `${f.challanNo || f.outNo} · ${rows.length} item${rows.length === 1 ? '' : 's'}${cs || bs ? ` · ${cs} crates, ${bs} boxes` : ''}` });
       await onSaved();
     } catch (e) {
-      toast({ kind: 'error', title: 'Could not save the entry', message: e instanceof Error ? e.message : String(e) });
+      toast({ kind: 'error', title: 'Could not save the challan', message: e instanceof Error ? e.message : String(e) });
       setBusy(false);
     }
   };
@@ -325,7 +670,7 @@ function OutForm({ entry, items, onClose, onSaved }: { entry: JobWorkOut | null;
     <>
       <PageHeader
         eyebrow="Workflow · Job Work Out"
-        title={entry ? `Edit ${entry.outNo}` : 'Add Job Work Out'}
+        title={entry ? `Edit ${entry.challanNo || entry.outNo}` : 'Add Job Work Out'}
         actions={
           <>
             <button className="btn btn-subtle" onClick={onClose} disabled={busy}>
@@ -338,22 +683,21 @@ function OutForm({ entry, items, onClose, onSaved }: { entry: JobWorkOut | null;
         }
       />
       <div className="card" style={{ padding: 20 }}>
+        <div className="section-label" style={{ marginTop: 0 }}>Delivery Challan</div>
         <div className="form-grid three">
-          <Field label="Entry No." hint="Numbered automatically — you can change it. A number already in use is not accepted.">
-            <input className="input mono" value={f.outNo} onChange={(e) => set('outNo', e.target.value)} />
+          <Field label="Delivery Challan No." hint={entry ? 'You can change it — a number used on another challan is not accepted.' : 'Numbered automatically (JWO-DC-…) — you can type your own. Leave blank to number it on save.'}>
+            <input className="input mono" value={f.challanNo} onChange={(e) => set('challanNo', e.target.value)} placeholder="JWO-DC-…" />
           </Field>
           <Field label="Date given" required>
             <input className="input" type="date" value={f.outDate} onChange={(e) => set('outDate', e.target.value)} />
           </Field>
-          <Field label="Our job card (optional)">
-            <select value={f.jobNo} onChange={(e) => pickJob(e.target.value)}>
-              <option value="">— Not linked to a job card —</option>
-              {state.jobs.map((j) => (
-                <option key={j.jobNo} value={j.jobNo}>
-                  {j.jobNo} · {getProduct(state, j.productId).name}
-                </option>
+          <Field label="Work to be done" hint="For the whole challan">
+            <input className="input" list="jwo-process" value={f.process} onChange={(e) => set('process', e.target.value)} placeholder="e.g. CNC Machining" />
+            <datalist id="jwo-process">
+              {PROCESSES.map((p) => (
+                <option key={p} value={p} />
               ))}
-            </select>
+            </datalist>
           </Field>
           <Field label="Given to" required hint="The party doing the work">
             <input className="input" list="jwo-vendors" value={f.vendor} onChange={(e) => set('vendor', e.target.value)} disabled={!canSee('party_names') && !!entry} />
@@ -369,35 +713,79 @@ function OutForm({ entry, items, onClose, onSaved }: { entry: JobWorkOut | null;
           <Field label="Phone">
             <input className="input" value={f.phone} onChange={(e) => set('phone', e.target.value)} />
           </Field>
-          <Field label="Item" required>
-            <input className="input" value={f.item} onChange={(e) => set('item', e.target.value)} placeholder="e.g. Brass Bush" />
-          </Field>
-          <Field label="Work to be done">
-            <input className="input" list="jwo-process" value={f.process} onChange={(e) => set('process', e.target.value)} placeholder="e.g. CNC machining" />
-            <datalist id="jwo-process">
-              {PROCESSES.map((p) => (
-                <option key={p} value={p} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Quantity" required>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <NumInput value={f.qty} onChange={(v) => set('qty', v)} step="any" />
-              <select value={f.uom} onChange={(e) => set('uom', e.target.value)} style={{ width: 90 }} aria-label="Unit">
-                {UOMS.map((u) => (
-                  <option key={u}>{u}</option>
-                ))}
-              </select>
-            </div>
-          </Field>
-          <Field label="Challan No." hint="Our delivery challan for the work sent out">
-            <input className="input" value={f.challanNo} onChange={(e) => set('challanNo', e.target.value)} />
-          </Field>
           <Field label="Due date" hint="Leave empty if there is none" error={f.dueDate && f.dueDate < f.outDate ? 'Cannot be before the date given' : null}>
             <input className="input" type="date" value={f.dueDate} min={f.outDate} onChange={(e) => set('dueDate', e.target.value)} />
           </Field>
           <Field label="Remind me" hint="Days before the due date (and again once it is late)">
             <NumInput value={f.remindDays} onChange={(v) => set('remindDays', v)} suffix="days before" readOnly={!f.dueDate} />
+          </Field>
+          <Field label="Entry No." hint="Our internal number — numbered automatically">
+            <input className="input mono" value={f.outNo} onChange={(e) => set('outNo', e.target.value)} />
+          </Field>
+        </div>
+
+        <div className="section-label">Items</div>
+        <div className="bag-scroll">
+          <table className="bag-tbl big jwo-items">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Item Name</th>
+                <th>Quantity</th>
+                <th>Unit</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i}>
+                  <td className="muted">Item {i + 1}</td>
+                  <td>
+                    <input className={`input ${rowErr[i] === 'Enter the item' && (r.qty || rows.length > 1) ? 'bad' : ''}`} value={r.item} onChange={(e) => setRow(i, { item: e.target.value })} placeholder="e.g. Brass Bush" autoFocus={i > 0 && i === rows.length - 1 && !r.item} aria-label={`Item ${i + 1} name`} />
+                  </td>
+                  <td>
+                    <input className={`input num ${rowErr[i] === 'Enter the quantity' && r.item ? 'bad' : ''}`} type="number" inputMode="decimal" min={0} step="any" value={r.qty} onChange={(e) => setRow(i, { qty: e.target.value })} aria-label={`Item ${i + 1} quantity`} />
+                  </td>
+                  <td>
+                    <select value={r.uom} onChange={(e) => setRow(i, { uom: e.target.value })} aria-label={`Item ${i + 1} unit`}>
+                      {(UOMS.includes(r.uom) ? UOMS : [...UOMS, r.uom]).map((u) => (
+                        <option key={u}>{u}</option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    {rows.length > 1 && (
+                      <button type="button" className="icon-btn" title="Remove item" onClick={() => setRows((l) => l.filter((_, k) => k !== i))}>
+                        <X size={15} />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={2}>
+                  <button type="button" className="btn btn-sm btn-soft" onClick={() => setRows((l) => [...l, blankItem(l[l.length - 1]?.uom)])}>
+                    <Plus size={14} /> Add Item
+                  </button>
+                </td>
+                <td className="strong num">{total ? `${fmtNum(total.qty)} ${total.uom}` : `${rows.length} items`}</td>
+                <td colSpan={2} className="muted text-xs">
+                  {rows.length} item{rows.length === 1 ? '' : 's'}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <div className="section-label">Plastic crates & packing boxes</div>
+        <div className="form-grid three">
+          <Field label="Plastic Crates Sent (Qty)" error={cErr} hint={entry?.cratesReturned ? `${entry.cratesReturned} returned so far` : 'Leave blank for none'}>
+            <NumInput value={f.cratesSent} onChange={(v) => set('cratesSent', v)} suffix="crates" />
+          </Field>
+          <Field label="Packing Boxes Sent (Qty)" error={bErr} hint={entry?.boxesReturned ? `${entry.boxesReturned} returned so far` : 'Leave blank for none'}>
+            <NumInput value={f.boxesSent} onChange={(v) => set('boxesSent', v)} suffix="boxes" />
           </Field>
           {canSee('purchase_rates') && (
             <Field label="Charges (optional)" hint="Agreed charge for the work">

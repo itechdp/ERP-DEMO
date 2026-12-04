@@ -14,7 +14,10 @@ import { downloadFormSheet, type SheetBlock, type SheetSpec, type SheetValue } f
 const SPEC_CSS = `
 .sp{font-size:11px}
 .sp table{width:100%;border-collapse:collapse;table-layout:fixed}
-.sp .sp-info td{padding:4px 8px;text-align:left;vertical-align:top;font-size:11.5px}
+.sp .sp-info td{padding:4px 8px;text-align:left;vertical-align:top;font-size:11.5px;overflow-wrap:anywhere;word-break:break-word}
+.sp .sp-info .k{display:block;font-size:9px;font-weight:700;color:#4b5b73;text-transform:uppercase;letter-spacing:.04em;line-height:1.3}
+.sp .sp-info .v{display:block;font-size:11.5px;font-weight:600;color:#12338f;line-height:1.35;min-height:1.35em}
+.sp .hd td{overflow-wrap:anywhere}
 .sp .sp-tbl th,.sp .sp-tbl td{border:1px solid #14284b;padding:4px 5px;vertical-align:middle;line-height:1.25;word-break:break-word}
 .sp .sp-tbl th{font-weight:700;background:#eaf0f7;text-align:center}
 .sp .sp-tbl tr.b td{font-weight:700;background:#f6f8fb}
@@ -30,6 +33,7 @@ const money = (v: SheetValue) => {
   return String(v);
 };
 
+// one <col> per header, as wide as the sheet columns it spans (so the cells need no colspan of their own)
 function blockHtml(b: SheetBlock, widths: number[]) {
   const spans = b.spans ?? Array(b.headers.length).fill(1);
   const total = widths.reduce((t, w) => t + w, 0);
@@ -41,15 +45,23 @@ function blockHtml(b: SheetBlock, widths: number[]) {
   });
   const al = (i: number, v: SheetValue) => b.align?.[i] ?? (typeof v === 'number' ? 'right' : 'left');
   return `${b.heading ? `<div class="sp-h">${esc(b.heading)}</div>` : ''}<table class="sp-tbl"><colgroup>${cols.join('')}</colgroup>
-  <thead><tr>${b.headers.map((h, i) => `<th colspan="${spans[i]}">${esc(h)}</th>`).join('')}</tr></thead>
-  <tbody>${b.rows.map((r) => `<tr class="${r.bold ? 'b' : ''}">${b.headers.map((_, i) => `<td colspan="${spans[i]}" style="text-align:${al(i, r.cells[i])};white-space:pre-line">${esc(money(r.cells[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  <thead><tr>${b.headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+  <tbody>${b.rows.map((r) => `<tr class="${r.bold ? 'b' : ''}">${b.headers.map((_, i) => `<td style="text-align:${al(i, r.cells[i])};white-space:pre-line">${esc(money(r.cells[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
 export function specHtml(spec: SheetSpec) {
   const info = (spec.info ?? [])
     .map((line) => {
       const parts = line.filter(Boolean);
-      return parts.length ? `<tr>${parts.map((p) => `<td colspan="${Math.floor(12 / parts.length)}">${esc(p)}</td>`).join('')}</tr>` : '';
+      // "Label :- value": the label on its own small line above the value, so a long value wraps under it and never runs into the
+      // next cell (on a narrow page — e.g. printed from the phone — the two used to break into each other)
+      const cell = (p: string) => {
+        const at = p.indexOf(' :- ');
+        if (at < 0) return `<span class="v">${esc(p)}</span>`;
+        const v = p.slice(at + 4).trim();
+        return `<span class="k">${esc(p.slice(0, at))}</span><span class="v">${v ? esc(v) : '&nbsp;'}</span>`;
+      };
+      return parts.length ? `<tr>${parts.map((p) => `<td colspan="${Math.floor(12 / parts.length)}">${cell(p)}</td>`).join('')}</tr>` : '';
     })
     .join('');
   return `<div class="rc sd sp">
