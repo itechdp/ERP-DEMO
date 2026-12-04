@@ -39,8 +39,10 @@ check('start time is read as local time', startOf(e1).getHours() === 10 && start
 check('not due one minute before', dueEvents([e1], at('2026-11-20T09:59:00'), new Set()).length === 0);
 check('due exactly at the scheduled time', dueEvents([e1], at('2026-11-20T10:00:00'), new Set()).length === 1);
 check('still due a few minutes late (tab was in the background)', dueEvents([e1], at('2026-11-20T10:05:00'), new Set()).length === 1);
-check(`not due after the ${REMIND_GRACE_MIN}-minute grace period (app was closed)`, dueEvents([e1], at('2026-11-20T10:31:00'), new Set()).length === 0);
-check('an event already reminded is not shown again', dueEvents([e1], at('2026-11-20T10:00:30'), new Set([1])).length === 0);
+check('still due later the same day until OK is clicked (app was closed)', dueEvents([e1], at('2026-11-20T18:31:00'), new Set()).length === 1);
+check('not due any more the next day', dueEvents([e1], at('2026-11-21T09:00:00'), new Set()).length === 0);
+check(`yesterday's late event not due after the ${REMIND_GRACE_MIN}-minute grace period`, dueEvents([ev(9, '2026-11-20', '23:50')], at('2026-11-21T00:31:00'), new Set()).length === 0);
+check('an event already acknowledged is not shown again', dueEvents([e1], at('2026-11-20T10:00:30'), new Set([1])).length === 0);
 check('another day is not due', dueEvents([e1], at('2026-11-19T10:00:00'), new Set()).length === 0);
 const late = ev(9, '2026-11-20', '23:50');
 check('a late-night event is still due just after midnight', dueEvents([late], at('2026-11-21T00:10:00'), new Set()).length === 1);

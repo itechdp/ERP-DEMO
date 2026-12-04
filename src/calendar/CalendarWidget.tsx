@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { ROLES, useAccess } from '../auth/access';
 import { fmtDate, todayISO } from '../components/format';
 import { addEvent, currentUserId, deleteEvent, fetchEvents } from './service';
+import { calendarChanged } from './CalendarReminders';
 import { groupByDate, monthGrid, time12, type CalEvent, type EventKind } from './logic';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -66,6 +67,7 @@ export function CalendarPanel({ onChanged }: { onChanged?: () => void }) {
       setYm({ y: d.getFullYear(), m: d.getMonth() });
       await load();
       onChanged?.();
+      calendarChanged();
       setErr('');
     } catch (x) {
       setErr((x as Error).message);
@@ -73,7 +75,7 @@ export function CalendarPanel({ onChanged }: { onChanged?: () => void }) {
     setBusy(false);
   };
   const remove = async (id: number) => {
-    try { await deleteEvent(id); await load(); onChanged?.(); } catch (x) { setErr((x as Error).message); }
+    try { await deleteEvent(id); await load(); onChanged?.(); calendarChanged(); } catch (x) { setErr((x as Error).message); }
   };
 
   const day = byDate.get(selected) ?? [];

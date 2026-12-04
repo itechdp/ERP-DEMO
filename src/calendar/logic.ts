@@ -51,15 +51,25 @@ export function groupByDate(events: CalEvent[]): Map<string, CalEvent[]> {
 
 export const startOf = (e: CalEvent) => new Date(`${e.date}T${hhmm(e.time)}:00`);
 
-/** An event that was due a long time ago (the app was closed) is not shown as a reminder any more. */
+/** Just after midnight, yesterday's late events (up to this many minutes ago) are still shown. */
 export const REMIND_GRACE_MIN = 30;
 
-/** Events whose time has arrived (and not longer ago than the grace period) that were not reminded yet. */
-export function dueEvents(events: CalEvent[], now: Date, reminded: ReadonlySet<number>): CalEvent[] {
+/**
+ * Events whose time has arrived and that were not acknowledged ("OK") yet: every one from earlier TODAY (so an event missed while the
+ * app was closed pops up at sign-in), and just after midnight yesterday's last ones (within the grace period). Earliest first.
+ */
+export function dueEvents(events: CalEvent[], now: Date, acknowledged: ReadonlySet<number>): CalEvent[] {
+  const today = isoOf(now);
   return events
     .filter((e) => {
       const ms = now.getTime() - startOf(e).getTime();
-      return ms >= 0 && ms <= REMIND_GRACE_MIN * 60_000 && !reminded.has(e.id);
+      return ms >= 0 && (e.date === today || ms <= REMIND_GRACE_MIN * 60_000) && !acknowledged.has(e.id);
     })
     .sort((a, b) => startOf(a).getTime() - startOf(b).getTime());
+}
+
+/** Fri, 04 Dec 2026 */
+export function dateLong(iso: string) {
+  const d = new Date(`${iso}T00:00:00`);
+  return d.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
 }
