@@ -120,8 +120,15 @@ const mapO = (r: R): OrderRow => ({
   pendingLines: r.pending_lines == null ? num(r.line_count) : num(r.pending_lines),
   pendingQty: r.pending_qty == null ? num(r.total_qty) : num(r.pending_qty),
 });
+// how much of a line has gone to production; before migration 104 the view has no figures: a sent line is all sent, else none
+const progress = (r: R) => {
+  const qty = num(r.qty);
+  const sentQty = r.sent_qty == null ? (r.sent ? qty : 0) : num(r.sent_qty);
+  return { sentQty, pendingQty: r.pending_qty == null ? Math.max(qty - sentQty, 0) : num(r.pending_qty) };
+};
 const mapItem = (r: R): OrderItem => ({
   id: num(r.id), lineNo: num(r.line_no), product: s(r.product), grade: s(r.grade), size: s(r.size), uom: s(r.uom) || 'PCS', qty: num(r.qty), sent: !!r.sent, jobNos: s(r.job_nos),
+  ...progress(r),
 });
 export async function fetchOrders(): Promise<OrderRow[]> {
   const { data, error } = await supabase.from('v_sales_orders').select('*').order('created_at', { ascending: false });
@@ -140,6 +147,7 @@ export async function fetchOrder(id: number) {
     id: r.sent === undefined ? undefined : num(r.id),
     product: s(r.product), grade: s(r.grade), size: s(r.size), uom: s(r.uom) || 'PCS', qty: nn(r.qty), rate: nn(r.rate),
     sent: r.sent === undefined ? undefined : !!r.sent, jobNos: s(r.job_nos),
+    ...(r.sent === undefined ? {} : progress(r)),
   })) };
 }
 export interface OrderHeaderInput { customer: string; contact: string; phone: string; email: string; extRef: string; deliveryDate: string; paymentTerms: string; deliveryTerms: string; remarks: string; soDate: string }

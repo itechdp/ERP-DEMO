@@ -113,10 +113,11 @@ export interface OrderRow {
   /** lines with no job card yet, and their total quantity (before migration 97: every line) */
   pendingLines: number; pendingQty: number;
 }
-/** one line of an order as the order lists show it (no rate) — `sent` = a job card has been made for it */
-export interface OrderItem { id: number; lineNo: number; product: string; grade: string; size: string; uom: string; qty: number; sent: boolean; jobNos: string }
+/** one line of an order as the order lists show it (no rate) — `sent` = all of it has gone to production (migration 104: by pieces;
+ *  before that, one job card); sentQty = pieces on its job cards so far, pendingQty = what is still to send */
+export interface OrderItem { id: number; lineNo: number; product: string; grade: string; size: string; uom: string; qty: number; sent: boolean; jobNos: string; sentQty: number; pendingQty: number }
 /** id / sent / jobNos are filled when the line is read from the database (migration 97), not when it is being typed */
-export interface OrderLine { id?: number; product: string; grade: string; size: string; uom: string; qty: number | null; rate: number | null; sent?: boolean; jobNos?: string }
+export interface OrderLine { id?: number; product: string; grade: string; size: string; uom: string; qty: number | null; rate: number | null; sent?: boolean; jobNos?: string; sentQty?: number; pendingQty?: number }
 
 export interface PriceHistoryRow { quotationId: number; docNo: string; qtDate: string; customer: string; product: string; grade: string; size: string; uom: string; rate: number | null; previousRate: number | null }
 export interface ItemRow { quotationId: number; docNo: string; status: string; qtDate: string; customer: string; salesperson: string; product: string; grade: string; size: string; qty: number; netRate: number | null; amount: number | null; unitCost: number | null; marginPct: number | null }

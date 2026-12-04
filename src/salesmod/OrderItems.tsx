@@ -8,10 +8,15 @@ import type { OrderItem, OrderRow } from './types';
  *  · OrderItemsSummary — the compact cell in an order list: one item = its name and qty; several = "7 items" + the first name,
  *    a button that opens the item table under the row
  *  · OrderItemsTable   — that item table: #, item, grade, size, qty, production status, and (optionally) Send to Production per item
- * `pendingOnly` = only the items not sent to production yet (Dashboard → Pending Sales Orders).
+ * `pendingOnly` = only the items not (fully) sent to production yet (Dashboard → Pending Sales Orders), with what is still to send.
+ * A line can go to production in parts (migration 104): 300 of 500 PCS sent leaves the line pending with 200 PCS.
  * Before migration 97 the order has no item list: the old comma-separated text is shown.
  */
 const itemsOf = (o: OrderRow, pendingOnly: boolean) => (pendingOnly ? o.items.filter((i) => !i.sent) : o.items);
+/** some of the line has gone to production, not all */
+export const partSent = (it: { sent?: boolean; sentQty?: number }) => !it.sent && (it.sentQty ?? 0) > 0;
+/** the quantity a list shows for a line: what is still to send (pending list) or the ordered quantity */
+const qtyOf = (it: OrderItem, pendingOnly: boolean) => (pendingOnly ? it.pendingQty : it.qty);
 
 export function OrderItemsSummary({ order, pendingOnly = false, open, onToggle }: { order: OrderRow; pendingOnly?: boolean; open: boolean; onToggle: () => void }) {
   if (!order.items.length) return <div className="clamp-2" title={order.products}>{order.products || '—'}</div>;
@@ -23,7 +28,8 @@ export function OrderItemsSummary({ order, pendingOnly = false, open, onToggle }
       <div className="so-item-one">
         <div className="clamp-2 strong" title={it.product}>{it.product}</div>
         <div className="sub">
-          Qty {fmtNum(it.qty)} {it.uom || 'PCS'}
+          Qty {fmtNum(qtyOf(it, pendingOnly))} {it.uom || 'PCS'}
+          {pendingOnly && partSent(it) ? ` left of ${fmtNum(it.qty)} · ${fmtNum(it.sentQty)} sent` : ''}
           {pendingOnly && order.items.length > 1 ? ` · 1 of ${order.items.length} items left` : ''}
           {!pendingOnly && it.sent ? ' · sent' : ''}
         </div>
@@ -50,7 +56,7 @@ export function OrderItemsSummary({ order, pendingOnly = false, open, onToggle }
 
 export function OrderItemsTable({ order, pendingOnly = false, onSend }: { order: OrderRow; pendingOnly?: boolean; onSend?: (it: OrderItem) => void }) {
   const list = itemsOf(order, pendingOnly);
-  const total = list.reduce((t, i) => t + i.qty, 0);
+  const total = list.reduce((t, i) => t + qtyOf(i, pendingOnly), 0);
   return (
     <div className="so-items-panel">
       <table className="tbl compact so-items-tbl">
@@ -60,7 +66,7 @@ export function OrderItemsTable({ order, pendingOnly = false, onSend }: { order:
             <th>Item</th>
             <th>Grade</th>
             <th>Size</th>
-            <th className="r">Qty</th>
+            <th className="r">{pendingOnly ? 'Qty to send' : 'Qty'}</th>
             <th>Production</th>
             {onSend && <th className="act" />}
           </tr>
@@ -73,23 +79,18 @@ export function OrderItemsTable({ order, pendingOnly = false, onSend }: { order:
               <td>{it.grade || '—'}</td>
               <td className="nowrap">{it.size || '—'}</td>
               <td className="r num nowrap">
-                {fmtNum(it.qty)} <span className="muted">{it.uom || 'PCS'}</span>
+                {fmtNum(qtyOf(it, pendingOnly))} <span className="muted">{it.uom || 'PCS'}</span>
+                {partSent(it) && <div className="sub">{pendingOnly ? `of ${fmtNum(it.qty)} ordered` : `${fmtNum(it.pendingQty)} still to send`}</div>}
               </td>
               <td className="nowrap">
-                {it.sent ? (
-                  <span className="badge b-green" title={`Job card ${it.jobNos}`}>
-                    <CheckCircle2 size={12} /> Sent · {it.jobNos}
-                  </span>
-                ) : (
-                  <span className="badge b-neutral">Pending</span>
-                )}
+                <LineStatus it={it} />
               </td>
               {onSend && (
                 <td className="r nowrap">
                   {!it.sent && (
                     <Write res="cutting">
-                      <button className="btn btn-subtle btn-sm" onClick={() => onSend(it)} title={`New job card for ${it.product} — ${fmtNum(it.qty)} ${it.uom || 'PCS'}`}>
-                        <Send size={13} /> Send this item
+                      <button className="btn btn-subtle btn-sm" onClick={() => onSend(it)} title={`New job card for ${it.product} — ${fmtNum(it.pendingQty)} ${it.uom || 'PCS'}${partSent(it) ? ' still to send' : ''} (the quantity can be changed)`}>
+                        <Send size={13} /> {partSent(it) ? `Send rest (${fmtNum(it.pendingQty)})` : 'Send this item'}
                       </button>
                     </Write>
                   )}
@@ -113,4 +114,22 @@ export function OrderItemsTable({ order, pendingOnly = false, onSend }: { order:
       </table>
     </div>
   );
+}
+
+/** a line's production status: Pending · Part sent (300 of 500, its job cards) · Sent (its job cards) */
+export function LineStatus({ it }: { it: { sent?: boolean; sentQty?: number; qty: number | null; uom?: string; jobNos?: string } }) {
+  if (it.sent)
+    return (
+      <span className="badge b-green" title={`Job card ${it.jobNos}`}>
+        <CheckCircle2 size={12} /> Sent · {it.jobNos}
+      </span>
+    );
+  if (partSent(it))
+    return (
+      <span className="badge b-amber" title={`Job card ${it.jobNos} — ${fmtNum(it.sentQty ?? 0)} of ${fmtNum(it.qty ?? 0)} ${it.uom || 'PCS'} sent`}>
+        Part sent · {fmtNum(it.sentQty ?? 0)} of {fmtNum(it.qty ?? 0)}
+        <span className="muted" style={{ fontWeight: 500 }}> · {it.jobNos}</span>
+      </span>
+    );
+  return <span className="badge b-neutral">Pending</span>;
 }

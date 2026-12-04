@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, ClipboardCheck, Eye, Pencil, Plus, Printer, RefreshCw, Send, Trash2, XCircle } from 'lucide-react';
+import { ArrowLeft, ClipboardCheck, Eye, Pencil, Plus, Printer, RefreshCw, Send, Trash2, XCircle } from 'lucide-react';
 import { Write, useAccess } from '../auth/access';
 import { Badge, Empty, JobLink, Field, FilterMenu, Modal, PageFormCtx, PageHeader, Search } from '../components/ui';
 import { fmtDate, fmtNum, matches, todayISO } from '../components/format';
@@ -16,7 +16,7 @@ import { DocNoField, useDocNo } from '../components/DocNoField';
 import { fetchOrder, saveOrder, setOrderStatus, type OrderHeaderInput } from './service';
 import { ORDER_NEXT, UOMS, type OrderLine, type OrderRow } from './types';
 import { DocButtons } from '../export/docOutput';
-import { OrderItemsSummary, OrderItemsTable } from './OrderItems';
+import { LineStatus, OrderItemsSummary, OrderItemsTable, partSent } from './OrderItems';
 import * as docs from '../export/documents';
 import { usePaged } from '../components/Pager';
 
@@ -374,13 +374,18 @@ function OrderDetail({ id, onBack, onEdit, navigate, initialStep = null }: { id:
                   {lineWise && (
                     <td className="nowrap">
                       {l.sent ? (
-                        <span className="badge b-green" title={`Job card ${l.jobNos}`}><CheckCircle2 size={12} /> Sent · {l.jobNos}</span>
+                        <LineStatus it={l} />
                       ) : canSend && l.id ? (
-                        <Write res="cutting">
-                          <button className="btn btn-primary btn-sm" onClick={() => openAction({ kind: 'newJob', soNo: o.soNo, soItemId: l.id })} title={`New job card for ${l.product}`}>
-                            <Send size={13} /> Send to Production
-                          </button>
-                        </Write>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          {partSent(l) && <LineStatus it={l} />}
+                          <Write res="cutting">
+                            <button className="btn btn-primary btn-sm" onClick={() => openAction({ kind: 'newJob', soNo: o.soNo, soItemId: l.id })} title={`New job card for ${l.product}${partSent(l) ? ` — ${fmtNum(l.pendingQty ?? 0)} ${l.uom} still to send` : ''}`}>
+                              <Send size={13} /> {partSent(l) ? `Send rest (${fmtNum(l.pendingQty ?? 0)})` : 'Send to Production'}
+                            </button>
+                          </Write>
+                        </div>
+                      ) : partSent(l) ? (
+                        <LineStatus it={l} />
                       ) : (
                         <span className="muted">Not sent</span>
                       )}

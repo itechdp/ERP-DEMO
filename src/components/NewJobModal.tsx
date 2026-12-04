@@ -158,8 +158,13 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
     setSoItemId(l.id || undefined);
     const p = findProduct(l.product);
     if (p) pickProduct(p.id);
-    if (l.qty && l.qty > 0 && (l.uom || 'PCS').toUpperCase() === 'PCS') setPlanned(String(Math.round(l.qty)));
+    // the quantity still to send (a line can go to production in parts: 300 of 500 sent → 200), else the whole line; it can be changed
+    const left = l.pendingQty != null && l.pendingQty > 0 ? l.pendingQty : l.qty;
+    if (left && left > 0 && (l.uom || 'PCS').toUpperCase() === 'PCS') setPlanned(String(Math.round(left)));
   };
+  // the order line chosen, and what of it is still to send (PCS lines only)
+  const soLine = soItemId ? soLines.find((l) => l.id === soItemId) : undefined;
+  const lineLeft = soLine && (soLine.uom || 'PCS').toUpperCase() === 'PCS' ? (soLine.pendingQty ?? soLine.qty ?? 0) : null;
   const pickOrder = (no: string, itemId?: number) => {
     setSoNo(no);
     setSoLines([]);
@@ -404,7 +409,17 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
         </Field>
         )}
         {!noItems && (
-        <Field label={fromParts ? `Qty to ${STAGE_LABEL[entry]}` : 'Qty to Cut'} required error={errPlanned} hint={fromParts ? `${fmtNum(partsAvail)} PCS in our stock` : 'Pieces to cut — not limited by the bar count'}>
+        <Field label={fromParts ? `Qty to ${STAGE_LABEL[entry]}` : 'Qty to Cut'} required error={errPlanned} hint={
+            lineLeft != null && lineLeft > 0
+              ? plannedN > lineLeft
+                ? `More than the ${fmtNum(lineLeft)} PCS left on this order line`
+                : plannedN > 0 && plannedN < lineLeft
+                  ? `${fmtNum(lineLeft - plannedN)} PCS of this order line stay pending — send them later`
+                  : `${fmtNum(lineLeft)} PCS left on this order line — enter less to send part of it`
+              : fromParts
+                ? `${fmtNum(partsAvail)} PCS in our stock`
+                : 'Pieces to cut — not limited by the bar count'
+          }>
           <NumInput
             value={planned}
             onChange={(v) => {
@@ -485,7 +500,7 @@ function NewJobForm({ open, presetSo, presetItem, onClose, openAction }: { open:
                     {soLines.length > 1 ? `${k + 1}. ` : ''}
                     {l.product || '—'}
                     {l.qty ? ` — Qty: ${fmtNum(l.qty)} ${l.uom || 'PCS'}` : ''}
-                    {l.sent ? ` · sent (${l.jobNos})` : ''}
+                    {l.sent ? ` · sent (${l.jobNos})` : (l.sentQty ?? 0) > 0 ? ` · ${fmtNum(l.sentQty ?? 0)} sent, ${fmtNum(l.pendingQty ?? 0)} left (${l.jobNos})` : ''}
                     {!p ? ' (not in Product Master)' : ''}
                   </button>
                 );
