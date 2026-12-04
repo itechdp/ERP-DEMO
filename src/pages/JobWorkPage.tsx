@@ -24,6 +24,7 @@ import * as docs from '../export/documents';
 import { ListButtons } from '../export/docOutput';
 import { FORM_FORMATS } from '../export/xlsxSheet';
 import { usePaged } from '../components/Pager';
+import { ScrapBagsEditor, sameScrap, scrapCheck, scrapRowsOf, type ScrapRow } from '../jobwork/ScrapBags';
 
 type Proc = JobWork['processes'];
 const PROCESSES: { key: keyof Proc; label: string }[] = [
@@ -63,7 +64,7 @@ export function JobWorkPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Workflow" title="Job Work In" actions={list.length > 0 ? <><ListButtons doc={() => ({ filename: 'Job-Work-In', title: 'Job Work In', form: FORM_FORMATS.report, rows: rows.map((w) => ({ job: w.jobNo, challan: w.challanNo, date: w.challanDate, item: lineText(w) || w.itemDescription, customer: canSee('party_names') ? jobOf(w)?.customer : '', qty: w.qtyEstimated ? '' : w.receivedQty, weight: w.receivedWeight, source: w.materialSource === 'customer' ? 'Customer material' : 'Our material', stage: jobOf(w)?.currentStage })), cols: [{ label: 'Job No.', key: 'job' }, { label: 'Challan No.', key: 'challan' }, { label: 'Challan Date', key: 'date', kind: 'date' }, { label: 'Item', key: 'item', width: 28 }, { label: 'Customer', key: 'customer', width: 24 }, { label: 'Received (PCS)', key: 'qty', kind: 'num' }, { label: 'Weight (KG)', key: 'weight', kind: 'num' }, { label: 'Material', key: 'source', width: 18 }, { label: 'Now at', key: 'stage' }], totals: ['qty', 'weight'] })} /><Write res="job_work">{add}</Write></> : undefined} />
+      <PageHeader eyebrow="Workflow" title="Job Work In" actions={list.length > 0 ? <><ListButtons doc={() => ({ filename: 'Job-Work-In', title: 'Job Work In', form: FORM_FORMATS.report, rows: rows.map((w) => ({ job: w.jobNo, challan: w.challanNo, date: w.challanDate, item: lineText(w) || w.itemDescription, customer: canSee('party_names') ? jobOf(w)?.customer : '', qty: w.qtyEstimated ? '' : w.receivedQty, weight: w.receivedWeight, scrap: w.scrapWeight || '', source: w.materialSource === 'customer' ? 'Customer material' : 'Our material', stage: jobOf(w)?.currentStage })), cols: [{ label: 'Job No.', key: 'job' }, { label: 'Challan No.', key: 'challan' }, { label: 'Challan Date', key: 'date', kind: 'date' }, { label: 'Item', key: 'item', width: 28 }, { label: 'Customer', key: 'customer', width: 24 }, { label: 'Received (PCS)', key: 'qty', kind: 'num' }, { label: 'Weight (KG)', key: 'weight', kind: 'num' }, { label: 'Scrap (KG)', key: 'scrap', kind: 'num' }, { label: 'Material', key: 'source', width: 18 }, { label: 'Now at', key: 'stage' }], totals: ['qty', 'weight', 'scrap'] })} /><Write res="job_work">{add}</Write></> : undefined} />
       <div style={{ marginBottom: 16 }}>
         <Tabs value={tab} onChange={setTab} items={ta.only([{ value: 'batches', label: 'Job Work In', count: list.length }, { value: 'party', label: 'Party Inventory' }, { value: 'report', label: 'Job Card Report' }])} />
       </div>
@@ -151,6 +152,11 @@ export function JobWorkPage() {
                                 {w.receivedWeight ? <div className="sub">{w.receivedWeight} KG</div> : null}
                               </>
                             )}
+                            {(w.scrapWeight ?? 0) > 0 && (
+                              <div className="sub scrap-sub" title={(w.scrapBags ?? []).map((b) => `${b.heading}: ${b.weight} KG`).join('\n')}>
+                                Scrap {w.scrapWeight} KG · {w.scrapBags?.length ?? 0} bag{w.scrapBags?.length === 1 ? '' : 's'}
+                              </div>
+                            )}
                           </td>
                           <td>
                             <div>{processText(w)}</div>
@@ -225,8 +231,10 @@ function JobWorkEdit({ w, onClose }: { w: JobWork; onClose: () => void }) {
   const [basis, setBasis] = useState<JobWork['chargeBasis']>(w.chargeBasis);
   const [rate, setRate] = useState(w.rate ? String(w.rate) : '');
   const [pRates, setPRates] = useState<Record<string, string>>(Object.fromEntries(Object.entries(w.processRates ?? {}).map(([k, v]) => [k, String(v)])));
+  const [scrap, setScrap] = useState<ScrapRow[]>(() => scrapRowsOf(w.scrapBags));
+  const scrapChk = scrapCheck(scrap);
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
-  const valid = !can('party_names') || f.customer.trim() !== '';
+  const valid = (!can('party_names') || f.customer.trim() !== '') && scrapChk.ok;
 
   const submit = async () => {
     const processRates: Record<string, number> = {};
@@ -242,7 +250,16 @@ function JobWorkEdit({ w, onClose }: { w: JobWork; onClose: () => void }) {
       rate: can('sales_rates') && (basis === 'piece' || basis === 'kg') && Number(rate) > 0 ? Number(rate) : undefined,
       processRates: can('sales_rates') && basis === 'process' ? processRates : undefined,
     };
-    if (await run((ts) => api.editJobWork(w.jobNo, input, ts), { title: 'Job work updated', message: w.jobNo })) onClose();
+    const bags = scrapChk.payload(0);
+    const scrapChanged = !sameScrap(bags, w.scrapBags);
+    const ok = await run(
+      async (ts) => {
+        await api.editJobWork(w.jobNo, input, ts);
+        if (scrapChanged) await api.saveJobWorkScrap(w.jobNo, bags, ts);
+      },
+      { title: 'Job work updated', message: scrapChanged && bags.length ? `${w.jobNo} · scrap ${scrapChk.total.toFixed(3)} KG in ${bags.length} bag${bags.length === 1 ? '' : 's'}` : w.jobNo },
+    );
+    if (ok) onClose();
   };
 
   return (
@@ -287,6 +304,8 @@ function JobWorkEdit({ w, onClose }: { w: JobWork; onClose: () => void }) {
           <input className="input" type="date" value={f.dueDate} onChange={(e) => set('dueDate', e.target.value)} />
         </Field>
       </div>
+      <div className="section-label">Scrap / Rejection Return Details</div>
+      <ScrapBagsEditor rows={scrap} onChange={setScrap} received={Number(f.weight) > 0 ? Number(f.weight) : undefined} />
       {can('sales_rates') && (
         <>
           <div className="section-label">Charges (confidential)</div>
@@ -338,6 +357,7 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
   const [basis, setBasis] = useState<JobWork['chargeBasis']>('none');
   const [rate, setRate] = useState('');
   const [pRates, setPRates] = useState<Record<string, string>>({});
+  const [scrap, setScrap] = useState<ScrapRow[]>([]);
   const doc = useDocNo('job', true);
   const st = useStock();
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
@@ -404,7 +424,14 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
   const totalQty = lines.reduce((t, l) => t + (Number(l.qty) || 0), 0);
   const blankQty = lines.some((l) => l.qty.trim() === '');
   const totalKg = Math.round(lines.reduce((t, l) => t + (Number(l.weight) || 0), 0) * 1000) / 1000;
-  const valid = lines.length > 0 && errs.every((e) => !e) && anyProcess && (!can('party_names') || f.customer.trim() !== '');
+  const scrapChk = scrapCheck(scrap);
+  const lineLabel = (l: LineIn) => [l.item.trim() || 'Item', l.material.trim(), Number(l.size) > 0 ? `${l.size} mm` : ''].filter(Boolean).join(' · ');
+  // a line removed: scrap bags of it go to the first line, those of later lines keep pointing at the same item
+  const removeLine = (i: number) => {
+    setLines((ls) => ls.filter((_, k) => k !== i));
+    setScrap((rs) => rs.map((r) => ({ ...r, line: (r.line ?? 0) === i ? 0 : (r.line ?? 0) > i ? (r.line ?? 0) - 1 : r.line })));
+  };
+  const valid = lines.length > 0 && errs.every((e) => !e) && anyProcess && (!can('party_names') || f.customer.trim() !== '') && scrapChk.ok;
   // material names already known: Material Master families and materials, and what earlier receipts used
   const materialHints = useMemo(() => [...new Set([...MATERIAL_FAMILIES, ...state.jobWork.map((w) => w.material ?? '')].filter(Boolean))].sort(), [state.jobWork]);
 
@@ -427,10 +454,20 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
     // a typed job number only makes sense for a one-line receipt; several lines are numbered automatically
     const custom = lines.length === 1 ? doc.custom : undefined;
     const ok = await withDocNo(custom, () =>
-      run((ts) => api.receiveJobWork(header, body, ts), {
-        title: 'Material received',
-        message: `${lines.length} line${lines.length === 1 ? '' : 's'} · ${totalKg} KG${totalQty ? ` · ${fmtNum(totalQty)} PCS` : ''}${blankQty ? ' (pieces counted at Cutting)' : ''} — ${lines.length === 1 ? 'a job card was' : `${lines.length} job cards were`} created at ${first?.label}.`,
-      }),
+      run(
+        async (ts) => {
+          const jobs = await api.receiveJobWork(header, body, ts);
+          // scrap bags go on the job card of their line (the job numbers come back in line order)
+          for (let k = 0; k < lines.length; k++) {
+            const bags = scrapChk.payload(k);
+            if (bags.length && jobs?.[k]) await api.saveJobWorkScrap(jobs[k], bags, ts);
+          }
+        },
+        {
+          title: 'Material received',
+          message: `${lines.length} line${lines.length === 1 ? '' : 's'} · ${totalKg} KG${totalQty ? ` · ${fmtNum(totalQty)} PCS` : ''}${blankQty ? ' (pieces counted at Cutting)' : ''} — ${lines.length === 1 ? 'a job card was' : `${lines.length} job cards were`} created at ${first?.label}.${scrapChk.used.length ? ` Scrap ${scrapChk.total.toFixed(3)} KG recorded.` : ''}`,
+        },
+      ),
     );
     if (ok) onClose();
   };
@@ -536,7 +573,7 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
                   {errs[i] && <div className="text-xs" style={{ color: 'var(--crit)', marginTop: 4 }}>{errs[i]}</div>}
                 </td>
                 <td className="center">
-                  <button type="button" className="icon-btn danger" title="Remove this line" aria-label={`Remove line ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, k) => k !== i))}>
+                  <button type="button" className="icon-btn danger" title="Remove this line" aria-label={`Remove line ${i + 1}`} disabled={lines.length === 1} onClick={() => removeLine(i)}>
                     <Trash2 size={15} />
                   </button>
                 </td>
@@ -557,6 +594,10 @@ export function JobWorkForm({ onClose }: { onClose: () => void }) {
           </tfoot>
         </table>
       </div>
+
+      <div className="section-label">Scrap / Rejection Return Details</div>
+      <div className="text-xs muted" style={{ marginBottom: 8 }}>Optional — usually filled in later from Edit, when the scrap is weighed for return to the customer.</div>
+      <ScrapBagsEditor rows={scrap} onChange={setScrap} lines={lines.map(lineLabel)} received={totalKg || undefined} />
 
       <div className="section-label">Work to be done</div>
       <div className="check-row">

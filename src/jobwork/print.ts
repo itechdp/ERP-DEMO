@@ -82,6 +82,16 @@ export function jobWorkReturnHtml(s: ERPState, d: Dispatch, w: JobWork) {
     <tr class="tot"><td>Total</td><td>${d.qty}</td>${wCells(d.weight, tare)}</tr>
   </table>`
     : '';
+  // scrap / rejection going back with the parts (migration 101) — recorded for the whole job card
+  const scrapBags = w.scrapBags ?? [];
+  const scrapTotal = w.scrapWeight ?? round3(scrapBags.reduce((t, b) => t + b.weight, 0));
+  const scrap = scrapBags.length
+    ? `<table class="pt">
+    <tr><th style="width:60px">Bag</th><th>Scrap / Rejection</th><th>Weight (KG)</th></tr>
+    ${scrapBags.map((b) => `<tr><td class="n">${b.no}</td><td style="text-align:left">${esc(b.heading)}</td><td>${b.weight}</td></tr>`).join('')}
+    <tr class="tot"><td colspan="2" style="text-align:right">Total scrap</td><td>${scrapTotal}</td></tr>
+  </table>`
+    : '';
   const pairs: Pair[] = [
     ['Customer', party(job.customer), true],
     ['Job No.', w.jobNo],
@@ -105,6 +115,7 @@ export function jobWorkReturnHtml(s: ERPState, d: Dispatch, w: JobWork) {
     `${numberRow('Return Challan No.', d.dispatchNo, d.date)}
   ${detailTable(pairs)}
   ${bags}
+  ${scrap}
   ${charges}
   <table class="rem"><tr><td class="l">Remarks : <span class="v" style="font-weight:600;font-size:13px"></span></td></tr></table>
   ${sign('Dispatched By:', 'Received By (Customer):')}`,

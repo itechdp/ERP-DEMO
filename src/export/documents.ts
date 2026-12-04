@@ -414,6 +414,21 @@ export function jobWorkReturnSpec(s: ERPState, dsp: Dispatch, w: JobWork, user: 
             ],
           }
         : { headers: ['Bag', 'Item', 'Qty (PCS)', 'Weight (KG)'], align: ['center', 'left', 'right', 'right'], rows: [...dsp.bags.map((b) => ({ cells: [b.no, p.name, b.qty, b.weight] as SheetValue[] })), { cells: ['', 'Total', dsp.qty, dsp.weight] as SheetValue[], bold: true }] },
+      // scrap / rejection going back with the parts (migration 101)
+      ...(w.scrapBags?.length
+        ? [
+            {
+              heading: 'Scrap / Rejection Return',
+              headers: ['Bag', 'Scrap / Rejection', 'Weight (KG)'],
+              spans: dispatchTare(dsp) > 0 ? [1, 3, 2] : [1, 2, 1], // the sheet has 6 columns with crate weights, else 4
+              align: ['center', 'left', 'right'] as ('left' | 'center' | 'right')[],
+              rows: [
+                ...w.scrapBags.map((b) => ({ cells: [b.no, b.heading, b.weight] as SheetValue[] })),
+                { cells: ['', 'Total scrap', w.scrapWeight ?? round3(w.scrapBags.reduce((t, b) => t + b.weight, 0))] as SheetValue[], bold: true },
+              ],
+            },
+          ]
+        : []),
     ],
     checkedBy: user,
   };

@@ -358,6 +358,8 @@ export async function loadERPState(): Promise<ERPState> {
         material: r.material ? str(r.material) : undefined,
         sizeMm: r.size_mm == null ? undefined : num0(r.size_mm),
         qtyEstimated: !!r.qty_estimated,
+        scrapBags: Array.isArray(r.scrap_bags) ? (r.scrap_bags as Row[]).map((b) => ({ no: num0(b.no), heading: str(b.heading), weight: num0(b.weight) })) : undefined,
+        scrapWeight: num(r.scrap_weight),
       }),
     ),
     counters: { job: 0, dispatch: 0, lot: 0, fg: 0, seq: 0 }, // numbering is done by the database

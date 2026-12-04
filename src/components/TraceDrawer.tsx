@@ -3,7 +3,7 @@ import { useEffect, type ReactNode } from 'react';
 import { ArrowRight, CheckCircle2, ChevronRight, Printer, Scale, X } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import { fgAvailable, fgStatus, jobSummary, parseMaterialKey, PROCESS_STAGES, round3, STAGE_LABEL, type JobSummary } from '../store/engine';
-import type { Dispatch, ProcessStage, StageRecord } from '../store/types';
+import type { Dispatch, JobWork, ProcessStage, StageRecord } from '../store/types';
 import { Badge, FLOW_STEPS, go, OverlayHost, QtyFlow } from './ui';
 import { nextStep } from './workflow';
 import { fmtDate, fmtDateTime, fmtKg, fmtNum, heatTempText } from './format';
@@ -13,6 +13,32 @@ import { useProductFlows } from '../products/flow';
 import { jobStages } from '../products/jobStages';
 
 type NodeState = 'done' | 'current' | 'upcoming' | 'final';
+
+/** Job Work In: the scrap / rejection going back to the customer, bag by bag, with the total (migration 101). */
+function ScrapSummary({ w }: { w?: JobWork }) {
+  if (!w?.scrapBags?.length) return null;
+  const total = w.scrapWeight ?? round3(w.scrapBags.reduce((t, b) => t + b.weight, 0));
+  return (
+    <div className="pkg-list" style={{ marginBottom: 14 }}>
+      <div className="pkg-head">
+        <span>Scrap / Rejection Return</span>
+        <span>
+          {w.scrapBags.length} bag{w.scrapBags.length === 1 ? '' : 's'} · <b>{fmtKg(total)}</b> total
+          {w.receivedWeight ? <span className="muted"> · {round3((total / w.receivedWeight) * 100)}% of {fmtKg(w.receivedWeight)} received</span> : null}
+        </span>
+      </div>
+      <div className="pkg-rows">
+        {w.scrapBags.map((b) => (
+          <div className="pkg scrap" key={b.no}>
+            <span className="pkg-no">Bag {b.no}</span>
+            <span>{b.heading}</span>
+            <b className="num">{fmtKg(b.weight)}</b>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /**
  * Package-by-package summary of one Finished Goods lot: every bag packed from it, oldest first, with its NET weight and the time it
@@ -493,6 +519,8 @@ export function TraceDrawer() {
               )}
             </Node>
           </div>
+
+          <ScrapSummary w={state.jobWork.find((x) => x.jobNo === job.jobNo)} />
 
           {rec && (
             <div className={`callout ${rec.ok ? 'ok' : 'warn'}`} style={{ marginTop: 4 }}>

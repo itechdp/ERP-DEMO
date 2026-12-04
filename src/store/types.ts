@@ -60,6 +60,16 @@ export interface JobWork {
   sizeMm?: number;
   /** migration 99: received by weight with QTY left blank — receivedQty is an estimate (weight ÷ cut weight per piece); Cutting records the real count */
   qtyEstimated?: boolean;
+  /** migration 101: scrap / rejection going back to the customer, bag by bag (e.g. End Piece 40 KG, Turning Chips 35 KG) */
+  scrapBags?: ScrapBag[];
+  /** total of scrapBags, KG — kept on the batch for customer-return tracking */
+  scrapWeight?: number;
+}
+
+export interface ScrapBag {
+  no: number;
+  heading: string; // End Piece, Rejection, Turning Chips / Chhini, Scale / Papdi … or any typed heading
+  weight: number; // KG
 }
 
 /** One inward lot of raw material (round bar billets). FIFO is applied across lots of the same material + OD. */

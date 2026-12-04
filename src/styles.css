@@ -632,6 +632,14 @@ select.filter { height: 40px; border: 1px solid var(--border); border-radius: 12
 .pkg-no { font-weight: 600; color: var(--text-2); white-space: nowrap; }
 .pkg-doc { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) { .pkg { grid-template-columns: auto auto 1fr; } .pkg-doc { grid-column: 2 / -1; } }
+/* Job Work In: scrap / rejection bags */
+.scrap-empty { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px dashed var(--border-strong); border-radius: 12px; font-size: 13px; }
+.bag-tbl.scrap-tbl { min-width: 520px; }
+.bag-tbl.scrap-tbl td:first-child { width: 60px; }
+.bag-tbl.scrap-tbl td .sub { font-size: 11px; font-weight: 500; white-space: nowrap; }
+.scrap-sub { color: var(--warn-ink, var(--text-3)); }
+.pkg.scrap { grid-template-columns: 64px minmax(0, 1fr) auto; }
+@media (max-width: 640px) { .pkg.scrap { grid-template-columns: auto minmax(0, 1fr) auto; } }
 /* wide registers: the record number (first column) and the actions (last column) stay in view while the rest scrolls sideways */
 .table-wrap.scroll-x { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .table-wrap.scroll-x::-webkit-scrollbar { height: 10px; }

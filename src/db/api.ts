@@ -465,4 +465,7 @@ export const adjustSemiStock = (productId: string, stage: string, kind: PartsAdj
 export const sendForRework = (jobNo: string, stage: string, qty: number, reason: string) => call<null>('send_for_rework', { p_job_no: jobNo, p_stage: stage, p_qty: qty, p_reason: reason });
 /** Goods a customer sent back come into Finished Goods again. */
 export const returnFinishedGoods = (fgId: string, qty: number, reason: string) => call<null>('return_finished_goods', { p_fg_id: fgId, p_qty: qty, p_reason: reason });
+/** Replace the scrap / rejection bags of one job-work batch (migration 101); [] clears them. Returns the total KG. */
+export const saveJobWorkScrap = (jobNo: string, bags: { heading: string; weight: number }[], ts?: string) =>
+  call<number>('save_job_work_scrap', { p_job_no: jobNo, p_bags: bags.map((b) => ({ heading: b.heading, weight: b.weight })), p_ts: ts });
 export const deleteJobWork =(jobNo: string, ts?: string) => call<null>('delete_job_work', { p_job_no: jobNo, p_ts: ts });
