@@ -134,9 +134,17 @@ t('bag-wise dispatch: qty = 100 + 110 + 110 = 320, weight = sum of bags, custome
   assert.deepEqual([d.qty, d.weight, d.bags.length, d.customer], [320, 79.16, 3, 'ABC Industries']);
   assert.equal(fgAvailable(fg), 48);
 });
+t('empty crate / bag weight cannot be more than the gross weight', () =>
+  throws(() => createDispatch(s, { fgId: fg.id, vehicleNo: 'GJ13AX3059', date: '2026-10-07', status: 'Dispatched', bags: [{ qty: 4, weight: 0, gross: 10, tare: 12 }] }, ts()), /more than the gross/));
+t('net material weight = gross − empty crate: 100 − 12 = 88 and 500 − 45 = 455; the dispatch weight is the net total', () => {
+  const dnT = createDispatch(s, { fgId: fg.id, vehicleNo: 'GJ13AX3059', date: '2026-10-07', status: 'Dispatched', bags: [{ qty: 4, weight: 0, gross: 100, tare: 12 }, { qty: 4, weight: 0, gross: 500, tare: 45 }] }, ts());
+  const d = s.dispatches.find((x) => x.dispatchNo === dnT)!;
+  assert.deepEqual(d.bags.map((b) => [b.gross, b.tare, b.weight]), [[100, 12, 88], [500, 45, 455]]);
+  assert.deepEqual([d.qty, d.weight], [8, 543]);
+});
 t('bag with blank weight is calculated from the product weight', () => {
-  const dn3 = createDispatch(s, { fgId: fg.id, vehicleNo: 'GJ13AX3059', date: '2026-10-07', status: 'Dispatched', bags: [{ qty: 48, weight: 0 }] }, ts());
-  assert.equal(s.dispatches.find((x) => x.dispatchNo === dn3)!.bags[0].weight, Math.round(48 * s.products[0].finishedWeight * 1000) / 1000);
+  const dn3 = createDispatch(s, { fgId: fg.id, vehicleNo: 'GJ13AX3059', date: '2026-10-07', status: 'Dispatched', bags: [{ qty: 40, weight: 0 }] }, ts());
+  assert.equal(s.dispatches.find((x) => x.dispatchNo === dn3)!.bags[0].weight, Math.round(40 * s.products[0].finishedWeight * 1000) / 1000);
 });
 t('all 668 dispatched; FG 0; job Dispatched', () => {
   assert.deepEqual([fg.dispatchedQty, fgAvailable(fg)], [668, 0]);

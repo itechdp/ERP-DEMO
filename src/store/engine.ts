@@ -476,13 +476,30 @@ function syncJobAfterDispatch(s: ERPState, jobNo: string) {
 }
 
 // ------------------------------------------------------------- dispatch ---
+/** One bag on the dispatch form. weight = NET material weight; gross − tare gives it when the scale reading is entered. */
+export interface DispatchBagInput {
+  qty: number;
+  weight: number;
+  gross?: number;
+  tare?: number;
+  crates?: number;
+  note?: string;
+  /** the time an earlier-saved bag of a draft was packed (kept when the draft is saved again) */
+  packedAt?: string;
+}
+
+/** Total empty crate / bag weight deducted on a dispatch (0 for dispatches made before migration 100). */
+export const dispatchTare = (d: { bags: Bag[] }) => round3(d.bags.reduce((t, b) => t + (b.tare ?? 0), 0));
+/** Total gross (scale) weight of a dispatch: net + crates / bags. */
+export const dispatchGross = (d: { bags: Bag[]; weight: number }) => round3(d.weight + dispatchTare(d));
+
 export interface DispatchInput {
   fgId: string;
   vehicleNo: string;
   date: string;
   status: DispatchStatus;
   /** Bag-wise packing as written on the route card; when given, qty and weight are the bag totals. */
-  bags?: { qty: number; weight: number }[];
+  bags?: DispatchBagInput[];
   qty?: number;
   bagCount?: number;
   weight?: number;
@@ -513,8 +530,13 @@ export function createDispatch(s: ERPState, input: DispatchInput, ts: string): s
     if (!input.bags.length) fail('Add at least one bag.');
     bags = input.bags.map((b, i) => {
       const q = assertQty(b.qty, `Bag ${i + 1} quantity`);
-      const w = Number(b.weight) > 0 ? round3(Number(b.weight)) : round3(q * unitKg);
-      return { no: i + 1, qty: q, weight: w };
+      const tare = round3(Number(b.tare) || 0);
+      const gross = Number(b.gross) > 0 ? round3(Number(b.gross)) : undefined;
+      if (tare < 0) fail(`Bag ${i + 1}: empty crate / bag weight cannot be negative.`);
+      if (gross != null && tare > gross) fail(`Bag ${i + 1}: empty crate / bag weight is more than the gross weight.`);
+      const w = gross != null ? round3(gross - tare) : Number(b.weight) > 0 ? round3(Number(b.weight)) : round3(q * unitKg);
+      if (gross != null && !(w > 0)) fail(`Bag ${i + 1}: net material weight must be more than zero.`);
+      return { no: i + 1, qty: q, weight: w, ...(tare ? { tare, gross: gross ?? round3(w + tare) } : gross != null ? { gross, tare: 0 } : {}) };
     });
   } else {
     const q = assertQty(input.qty, 'Dispatch quantity');

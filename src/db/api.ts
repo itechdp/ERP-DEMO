@@ -8,7 +8,7 @@
 import { supabase } from './client';
 import { announceChange } from './sync';
 import { parseMaterialKey } from '../store/engine';
-import type { CompleteInput, DispatchInput, HardnessInput, InwardInput, JobInput, QCInput, StartInput } from '../store/engine';
+import type { CompleteInput, DispatchBagInput, DispatchInput, HardnessInput, InwardInput, JobInput, QCInput, StartInput } from '../store/engine';
 import type { Product, ProcessStage } from '../store/types';
 import type { DieInput, MainInput } from '../dies/DieContext';
 import type { DieKind, DieStatus } from '../dies/types';
@@ -137,7 +137,7 @@ export const createDispatch = (i: DispatchInput, ts?: string) =>
     p_vehicle_no: i.vehicleNo ?? '',
     p_date: i.date,
     p_status: i.status,
-    p_bags: i.bags?.map((b) => ({ qty: b.qty, weight: b.weight })),
+    p_bags: i.bags?.map(bagPayload),
     p_qty: i.qty,
     p_bag_count: i.bagCount,
     p_weight: i.weight,
@@ -147,9 +147,20 @@ export const createDispatch = (i: DispatchInput, ts?: string) =>
     p_ts: ts,
   });
 
+/** One bag as the dispatch functions read it (migration 100): weight is the NET material weight; gross / tare / crates / note / packed_at are optional. */
+const bagPayload = (b: DispatchBagInput) => ({
+  qty: b.qty,
+  weight: b.weight,
+  ...(b.gross != null && b.gross > 0 ? { gross: b.gross } : {}),
+  ...(b.tare ? { tare: b.tare } : {}),
+  ...(b.crates != null ? { crates: b.crates } : {}),
+  ...(b.note ? { note: b.note } : {}),
+  ...(b.packedAt ? { packed_at: b.packedAt } : {}),
+});
+
 /** Save a dispatch as a draft (migration 92): new (no number) or an existing draft, whose bags are replaced by these. Nothing leaves yet. */
-export const saveDispatchDraft = (dispatchNo: string | null, i: { fgId: string; vehicleNo: string; date: string; bags: { qty: number; weight: number }[] }, ts?: string) =>
-  call<string>('save_dispatch_draft', { p_dispatch_no: dispatchNo, p_fg_id: i.fgId, p_vehicle_no: i.vehicleNo, p_date: i.date, p_bags: i.bags, p_ts: ts });
+export const saveDispatchDraft = (dispatchNo: string | null, i: { fgId: string; vehicleNo: string; date: string; bags: DispatchBagInput[] }, ts?: string) =>
+  call<string>('save_dispatch_draft', { p_dispatch_no: dispatchNo, p_fg_id: i.fgId, p_vehicle_no: i.vehicleNo, p_date: i.date, p_bags: i.bags.map(bagPayload), p_ts: ts });
 export const markDispatched = (dispatchNo: string, vehicleNo: string, ts?: string) =>
   call<void>('mark_dispatched', { p_dispatch_no: dispatchNo, p_vehicle_no: vehicleNo, p_ts: ts });
 

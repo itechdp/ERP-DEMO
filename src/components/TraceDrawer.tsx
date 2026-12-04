@@ -2,8 +2,8 @@ import { Conf, canSee, useAccess, colOk } from '../auth/access';
 import { useEffect, type ReactNode } from 'react';
 import { ArrowRight, CheckCircle2, ChevronRight, Printer, Scale, X } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
-import { fgAvailable, fgStatus, jobSummary, parseMaterialKey, PROCESS_STAGES, STAGE_LABEL, type JobSummary } from '../store/engine';
-import type { ProcessStage, StageRecord } from '../store/types';
+import { fgAvailable, fgStatus, jobSummary, parseMaterialKey, PROCESS_STAGES, round3, STAGE_LABEL, type JobSummary } from '../store/engine';
+import type { Dispatch, ProcessStage, StageRecord } from '../store/types';
 import { Badge, FLOW_STEPS, go, OverlayHost, QtyFlow } from './ui';
 import { nextStep } from './workflow';
 import { fmtDate, fmtDateTime, fmtKg, fmtNum, heatTempText } from './format';
@@ -13,6 +13,47 @@ import { useProductFlows } from '../products/flow';
 import { jobStages } from '../products/jobStages';
 
 type NodeState = 'done' | 'current' | 'upcoming' | 'final';
+
+/**
+ * Package-by-package summary of one Finished Goods lot: every bag packed from it, oldest first, with its NET weight and the time it
+ * was packed — so a dispatch packed over several days (drafts) reads "Package 1: 24.500 KG · 03 Dec, 10:12", "Package 2: …".
+ */
+function PackageSummary({ dispatches }: { dispatches: Dispatch[] }) {
+  const pkgs = dispatches
+    .flatMap((d) => d.bags.map((b) => ({ d, b, at: b.packedAt ?? d.createdAt })))
+    .sort((x, y) => Date.parse(x.at) - Date.parse(y.at) || x.d.dispatchNo.localeCompare(y.d.dispatchNo) || x.b.no - y.b.no);
+  if (!pkgs.length) return null;
+  const net = round3(pkgs.reduce((t, p) => t + p.b.weight, 0));
+  const qty = pkgs.reduce((t, p) => t + p.b.qty, 0);
+  const tare = round3(pkgs.reduce((t, p) => t + (p.b.tare ?? 0), 0));
+  return (
+    <div className="pkg-list">
+      <div className="pkg-head">
+        <span>Packages</span>
+        <span>
+          {pkgs.length} · {fmtNum(qty)} PCS · <b>{fmtKg(net)}</b> net{tare > 0 && <span className="muted"> (crates −{fmtKg(tare)})</span>}
+        </span>
+      </div>
+      <div className="pkg-rows">
+        {pkgs.map(({ d, b, at }, i) => (
+          <div className="pkg" key={`${d.dispatchNo}-${b.no}`}>
+            <span className="pkg-no">Package {i + 1}</span>
+            <b className="num" title={b.tare ? `Gross ${(b.weight + b.tare).toFixed(3)} KG − crate / bag ${b.tare.toFixed(3)} KG` : undefined}>
+              {fmtKg(b.weight)}
+            </b>
+            <span className="muted">{fmtNum(b.qty)} PCS</span>
+            <span className="muted nowrap">{fmtDateTime(at)}</span>
+            <span className="pkg-doc">
+              <span className="mono">{d.dispatchNo}</span>
+              {d.status === 'Dispatched' ? '' : ' · Draft'}
+              {b.note ? ` · ${b.note}` : ''}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function Node({ step, state, title, badge, when, children }: { step: number; state: NodeState; title: string; badge?: ReactNode; when?: string; children: ReactNode }) {
   const I = FLOW_STEPS[step].icon;
@@ -396,6 +437,7 @@ export function TraceDrawer() {
                         ...(colOk('fg.location') ? ([['Location', f.location]] as [string, ReactNode][]) : []),
                       ]}
                     />
+                    <PackageSummary dispatches={j.dispatches.filter((d) => d.fgId === f.id)} />
                   </div>
                 ))
               ) : (
@@ -435,10 +477,10 @@ export function TraceDrawer() {
                       />
                       <div className="bags">
                         {d.bags.map((b) => (
-                          <div className="bag" key={b.no}>
+                          <div className="bag" key={b.no} title={b.tare ? `Gross ${(b.weight + b.tare).toFixed(3)} kg − crate / bag ${b.tare.toFixed(3)} kg` : undefined}>
                             <span className="muted">Bag {b.no}</span>
                             <b>{b.qty} PCS</b>
-                            {b.weight.toFixed(3)} kg
+                            {b.weight.toFixed(3)} kg{b.tare ? ' net' : ''}
                           </div>
                         ))}
                       </div>

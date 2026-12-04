@@ -208,7 +208,16 @@ export interface FinishedGood {
 export interface Bag {
   no: number;
   qty: number;
+  /** NET material weight (KG) = gross − empty crate / bag. The totals, route card and reconciliation use this. */
   weight: number;
+  /** what the scale showed, crate + material (KG) — absent on bags saved before migration 100 */
+  gross?: number;
+  /** the empty crate / bag (KG) — 0 when none was deducted */
+  tare?: number;
+  crates?: number;
+  note?: string;
+  /** when the package was first saved (a continued draft keeps the time of its earlier bags) */
+  packedAt?: string;
 }
 
 export interface Dispatch {

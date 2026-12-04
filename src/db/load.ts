@@ -265,7 +265,7 @@ export async function loadERPState(): Promise<ERPState> {
   const bagsByDispatch = new Map<string, Bag[]>();
   for (const b of bags) {
     const list = bagsByDispatch.get(b.dispatch_no) ?? [];
-    list.push({ no: num0(b.bag_no), qty: num0(b.qty), weight: num0(b.weight) });
+    list.push({ no: num0(b.bag_no), qty: num0(b.qty), weight: num0(b.weight), gross: num(b.gross_weight), tare: num0(b.tare_weight), crates: num(b.crates), note: str(b.note) || undefined, packedAt: b.packed_at ?? undefined });
     bagsByDispatch.set(b.dispatch_no, list);
   }
 

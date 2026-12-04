@@ -5,7 +5,7 @@ import { canSee, colOk } from '../auth/access';
 import { printHtml } from '../components/printHtml';
 import { ROUTE_CARD_CSS } from '../components/routeCard';
 import { SALES_CSS, detailTable, dmy, esc, inr, party, rupeesInWords, type Pair } from '../sales/print';
-import { getJob, getProduct } from '../store/engine';
+import { dispatchGross, dispatchTare, getJob, getProduct, round3 } from '../store/engine';
 import type { Dispatch, ERPState, JobWork } from '../store/types';
 
 const PROCESS_LABEL = { cutting: 'Cutting', forging: 'Forging', trimming: 'Trimming', heatTreatment: 'Heat Treatment' } as const;
@@ -72,11 +72,14 @@ export function jobWorkReceiptHtml(s: ERPState, w: JobWork) {
 export function jobWorkReturnHtml(s: ERPState, d: Dispatch, w: JobWork) {
   const job = getJob(s, d.jobNo);
   const p = getProduct(s, job.productId);
+  const tare = dispatchTare(d);
+  // with an empty crate / bag deducted, the scale reading and the crate are shown beside the NET weight
+  const wCells = (net: number, t: number) => (tare > 0 ? `<td>${round3(net + t)}</td><td>${t}</td>` : '') + `<td>${net}</td>`;
   const bags = d.bags.length
     ? `<table class="pt">
-    <tr><th style="width:60px">Bag</th><th>Quantity (PCS)</th><th>Weight (KG)</th></tr>
-    ${d.bags.map((b, i) => `<tr><td class="n">${i + 1}</td><td>${b.qty}</td><td>${b.weight}</td></tr>`).join('')}
-    <tr class="tot"><td>Total</td><td>${d.qty}</td><td>${d.weight}</td></tr>
+    <tr><th style="width:60px">Bag</th><th>Quantity (PCS)</th>${tare > 0 ? '<th>Gross (KG)</th><th>Crate / Bag (KG)</th><th>Net Weight (KG)</th>' : '<th>Weight (KG)</th>'}</tr>
+    ${d.bags.map((b, i) => `<tr><td class="n">${i + 1}</td><td>${b.qty}</td>${wCells(b.weight, b.tare ?? 0)}</tr>`).join('')}
+    <tr class="tot"><td>Total</td><td>${d.qty}</td>${wCells(d.weight, tare)}</tr>
   </table>`
     : '';
   const pairs: Pair[] = [
@@ -87,7 +90,7 @@ export function jobWorkReturnHtml(s: ERPState, d: Dispatch, w: JobWork) {
     ['Part No.', p.code],
     ['Work done', processText(w), true],
     ['Quantity Returned', `${d.qty} PCS`],
-    ['Total Weight', `${d.weight} KG`],
+    ...(tare > 0 ? ([['Gross Weight', `${dispatchGross(d)} KG`], ['Empty Crates / Bags', `${tare} KG`], ['Net Material Weight', `${d.weight} KG`]] as Pair[]) : ([['Total Weight', `${d.weight} KG`]] as Pair[])),
     ...(colOk('dispatch.vehicle') ? ([['Vehicle No.', d.vehicleNo]] as Pair[]) : []),
     ['Driver', d.driver],
   ];

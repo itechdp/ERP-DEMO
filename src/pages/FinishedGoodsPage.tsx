@@ -142,8 +142,8 @@ export function FinishedGoodsPage(_props: { navigate: (r: string) => void }) {
         {rows.length === 0 ? (
           <Empty icon={PackageCheck} title="No finished goods in this view" text="Finished goods are created automatically when QC approves a batch." />
         ) : (
-          <div className="table-wrap">
-            <table className="tbl">
+          <div className="table-wrap scroll-x">
+            <table className="tbl sticky-cols">
               <thead>
                 <tr>
                   <th>FG Lot</th>

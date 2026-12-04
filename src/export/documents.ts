@@ -4,7 +4,7 @@ import { lineText } from '../jobwork/lineText';
 // sales rates, purchase rates.
 import { canSee } from '../auth/access';
 import { dmy } from '../sales/print';
-import { getJob, getProduct, hardnessVerdict, jobSummary, readingResult, requiredText, STAGE_LABEL } from '../store/engine';
+import { dispatchGross, dispatchTare, getJob, getProduct, hardnessVerdict, jobSummary, readingResult, requiredText, round3, STAGE_LABEL } from '../store/engine';
 import type { ProductFlow } from '../products/flow';
 import { jobStages } from '../products/jobStages';
 import type { Dispatch, ERPState, HardnessReport, JobWork, QCRecord, RawMaterialLot } from '../store/types';
@@ -402,9 +402,18 @@ export function jobWorkReturnSpec(s: ERPState, dsp: Dispatch, w: JobWork, user: 
       [`Return Challan :- ${dsp.dispatchNo}`, `Date :- ${d(dsp.date)}`, `Customer :- ${party(job.customer)}`],
       [`Job No :- ${w.jobNo}`, `Customer Challan :- ${w.challanNo || ''}`, `Vehicle :- ${canSee('party_names') ? dsp.vehicleNo : ''}`],
     ],
-    widths: [8, 28, 16, 16],
+    widths: dispatchTare(dsp) > 0 ? [8, 28, 14, 14, 14, 14] : [8, 28, 16, 16],
     blocks: [
-      { headers: ['Bag', 'Item', 'Qty (PCS)', 'Weight (KG)'], align: ['center', 'left', 'right', 'right'], rows: [...dsp.bags.map((b) => ({ cells: [b.no, p.name, b.qty, b.weight] as SheetValue[] })), { cells: ['', 'Total', dsp.qty, dsp.weight] as SheetValue[], bold: true }] },
+      dispatchTare(dsp) > 0
+        ? {
+            headers: ['Bag', 'Item', 'Qty (PCS)', 'Gross (KG)', 'Crate / Bag (KG)', 'Net Weight (KG)'],
+            align: ['center', 'left', 'right', 'right', 'right', 'right'],
+            rows: [
+              ...dsp.bags.map((b) => ({ cells: [b.no, p.name, b.qty, round3(b.weight + (b.tare ?? 0)), b.tare ?? 0, b.weight] as SheetValue[] })),
+              { cells: ['', 'Total', dsp.qty, dispatchGross(dsp), dispatchTare(dsp), dsp.weight] as SheetValue[], bold: true },
+            ],
+          }
+        : { headers: ['Bag', 'Item', 'Qty (PCS)', 'Weight (KG)'], align: ['center', 'left', 'right', 'right'], rows: [...dsp.bags.map((b) => ({ cells: [b.no, p.name, b.qty, b.weight] as SheetValue[] })), { cells: ['', 'Total', dsp.qty, dsp.weight] as SheetValue[], bold: true }] },
     ],
     checkedBy: user,
   };
