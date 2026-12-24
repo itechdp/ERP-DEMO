@@ -3,20 +3,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { useAccess } from '../../auth/access';
-import { Empty, Field, PageHeader, go } from '../../components/ui';
+import { Confirm, Empty, Field, PageHeader, go } from '../../components/ui';
 import { fmtDate } from '../../components/format';
 import { DocButtons } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
 import { billTotals, inr, lineExclTax, lineInclTax, lineTax, openBills, round2 } from '../engine';
 import { defaultVoucherDate, useFy } from '../fy';
 import { noteSpec } from '../print';
-import { saveVoucher, useItems } from '../service';
-import type { Account, Voucher, VoucherKind } from '../types';
+import { DEFAULT_REASONS, deleteNoteReason, saveNoteReason, saveVoucher, useItems, useNoteReasons, type NoteReason } from '../service';
+import { NOTE_IMPACTS, type Account, type NoteImpact, type Voucher, type VoucherKind } from '../types';
 import { AccountPicker, BooksGate, FyDateHint, av, goBack, nextAccNo, useAccBooks } from '../components';
 import { BillPicker } from '../SettleBills';
+import { ComboBox } from '../ComboBox';
 
 const TAX_RATES = ['0', '5', '12', '18', '28'];
-const REASONS = ['Sales Return', 'Purchase Return', 'Rate Difference', 'Discount / Rebate', 'Damaged / Defective Goods', 'Quality Rejection', 'Short Supply', 'Other'];
 type Line = { key: string; pick: string; itemName: string; hsnCode: string; qty: string; rate: string; gstType: 'CGST/SGST' | 'IGST'; taxRate: string };
 let seq = 0;
 const emptyLine = (): Line => ({ key: `n${++seq}`, pick: '', itemName: '', hsnCode: '', qty: '1', rate: '', gstType: 'CGST/SGST', taxRate: '0' });
@@ -41,6 +41,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
 
   const [effect, setEffect] = useState<'With Stock' | 'Without Stock'>('With Stock');
   const [category, setCategory] = useState<'Debtors' | 'Creditors'>(credit ? 'Debtors' : 'Creditors');
+  const [impact, setImpact] = useState<NoteImpact>(credit ? 'Decrease Sales' : 'Decrease Purchase');
   const [party, setParty] = useState<number | null>(null);
   const [ledger, setLedger] = useState<number | null>(null);
   const [date, setDate] = useState(defaultVoucherDate(fy));
@@ -57,6 +58,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
     if (!id || loaded || !books || !record) return;
     setEffect(record.noteEffect === 'Without Stock' ? 'Without Stock' : 'With Stock');
     setCategory(record.noteCategory === 'Creditors' ? 'Creditors' : record.noteCategory === 'Debtors' ? 'Debtors' : credit ? 'Debtors' : 'Creditors');
+    setImpact((NOTE_IMPACTS as readonly string[]).includes(record.noteImpact) ? (record.noteImpact as NoteImpact) : credit ? 'Decrease Sales' : 'Decrease Purchase');
     setParty(credit ? record.from : record.to);
     setLedger(credit ? record.to : record.from);
     setDate(record.date);
@@ -94,6 +96,17 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
       if (it) setLine(key, { pick: v, itemName: it.name, hsnCode: it.hsnCode, rate: String(rateOf(it)), taxRate: String(it.taxRate) });
     } else setLine(key, { pick: '' });
   };
+  // One box: type to search or choose from the list; an exact match fills HSN / rate / tax.
+  const typeItem = (key: string, text: string) => {
+    const it = activeItems.find((x) => x.name === text);
+    if (it) return pickItem(key, `i:${it.id}`);
+    const pr = state.products.find((x) => x.name === text);
+    if (pr) return pickItem(key, `p:${pr.id}`);
+    setLine(key, { itemName: text, pick: '' });
+  };
+  const itemOptions = [...activeItems.map((i) => ({ value: i.name })), ...state.products.map((p) => ({ value: p.name, sub: p.code }))];
+  const { reasons } = useNoteReasons();
+  const reasonList = reasons.some((r) => r.active) ? reasons.filter((r) => r.active).map((r) => r.name) : DEFAULT_REASONS;
   const pickInvoice = (v: string) => {
     const b = partyBills.find((x) => x.id === Number(v));
     setInvNo(b ? b.no : '');
@@ -137,7 +150,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
           denomination: null,
           returnDenomination: null,
           allocations: settles && billPick && settledNow > 0 ? [{ billId: billPick.bill.id, amount: settledNow }] : [],
-          note: { effect, category, origInvoiceNo: invNo, origInvoiceDate: invDate, reason, remarks, items: lines.filter((l) => l.itemName.trim()).map(({ itemName, hsnCode, qty, rate, gstType, taxRate }) => ({ itemName, hsnCode, qty, rate, gstType, taxRate })) },
+          note: { effect, category, impact, origInvoiceNo: invNo, origInvoiceDate: invDate, reason, remarks, items: lines.filter((l) => l.itemName.trim()).map(({ itemName, hsnCode, qty, rate, gstType, taxRate }) => ({ itemName, hsnCode, qty, rate, gstType, taxRate })) },
         },
         null,
       );
@@ -192,8 +205,13 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                     <Field label="Category" required>
                       {seg(category, changeCategory, [{ v: 'Debtors', label: 'Debtors' }, { v: 'Creditors', label: 'Creditors' }], 'Category')}
                     </Field>
+                    <Field label="Effect" required hint="What this note does to the books.">
+                      <select value={impact} onChange={(e) => setImpact(e.target.value as NoteImpact)}>
+                        {NOTE_IMPACTS.map((x) => <option key={x}>{x}</option>)}
+                      </select>
+                    </Field>
                     <Field label="Voucher Number (Auto)">
-                      <div className="acct-auto" title="Given when you save"><b className="mono">{record ? record.no : nextAccNo((books?.vouchers ?? []).map((v) => v.no), `${short}-`, date)}</b></div>
+                      <div className="acct-auto" title="Given when you save"><b className="mono">{record ? record.no : nextAccNo((books?.vouchers ?? []).map((v) => v.no), `${short}${effect === 'Without Stock' ? 'W' : 'S'}-`, date)}</b></div>
                     </Field>
                     <Field label="Voucher Date">
                       <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -223,8 +241,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                       <input className="input" type="date" value={invDate} onChange={(e) => setInvDate(e.target.value)} />
                     </Field>
                     <Field label="Reason" required>
-                      <input className="input" list="note-reasons" placeholder="Choose or type a reason" value={reason} onChange={(e) => setReason(e.target.value)} />
-                      <datalist id="note-reasons">{REASONS.map((r) => <option key={r} value={r} />)}</datalist>
+                      <ComboBox value={reason} onChange={setReason} options={reasonList.map((r) => ({ value: r }))} placeholder="Choose or type a reason" ariaLabel="Reason" footer={<button type="button" className="acct-pick-add" onMouseDown={(e) => e.preventDefault()} onClick={() => go(av('note-reasons'))}>Manage reasons in the master</button>} />
                     </Field>
                     {settles && (
                       <Field label="Lowers Bill" hint={billPick ? `${inr(settledNow)} of this note is set against ${billPick.bill.no} — ${inr(Math.max(billPick.pending - settledNow, 0))} will stay pending.` : 'Optional — pick the bill this note reduces.'}>
@@ -242,11 +259,11 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                         </button>
                       )}
                     </div>
-                    <div className="table-wrap">
-                      <table className="tbl">
+<div className="table-wrap">
+                      <table className="tbl form-tbl">
                         <thead>
                           <tr>
-                            <th style={{ minWidth: 240 }}>Item / Ledger</th>
+                            <th style={{ minWidth: 260 }}>Item / Ledger</th>
                             <th>HSN</th>
                             <th className="r">Quantity</th>
                             <th className="r">Rate</th>
@@ -262,26 +279,19 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                           {lines.map((l) => (
                             <tr key={l.key}>
                               <td>
-                                <div style={{ display: 'grid', gap: 6 }}>
-                                  <select value={l.pick} onChange={(e) => pickItem(l.key, e.target.value)} aria-label="Pick an item">
-                                    <option value="">Pick an item…</option>
-                                    {activeItems.length > 0 && <optgroup label="Bill Items">{activeItems.map((i) => <option key={i.id} value={`i:${i.id}`}>{i.name}</option>)}</optgroup>}
-                                    {state.products.length > 0 && <optgroup label="Products (from the ERP)">{state.products.map((p) => <option key={p.id} value={`p:${p.id}`}>{p.name}{p.code ? ` — ${p.code}` : ''}</option>)}</optgroup>}
-                                  </select>
-                                  <input value={l.itemName} onChange={(e) => setLine(l.key, { itemName: e.target.value, pick: '' })} placeholder="Item name or ledger detail" aria-label="Item or ledger detail" />
-                                </div>
+                                <ComboBox value={l.itemName} onChange={(t) => typeItem(l.key, t)} options={itemOptions} placeholder="Search or pick an item…" ariaLabel="Item or ledger detail" />
                               </td>
                               <td><input style={{ width: 90 }} value={l.hsnCode} onChange={(e) => setLine(l.key, { hsnCode: e.target.value })} aria-label="HSN code" /></td>
                               <td><input style={{ width: 80, textAlign: 'right' }} type="number" min={0} step="any" value={l.qty} onChange={(e) => setLine(l.key, { qty: e.target.value })} aria-label="Quantity" /></td>
                               <td><input style={{ width: 110, textAlign: 'right' }} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => setLine(l.key, { rate: e.target.value })} aria-label="Rate" /></td>
                               <td>
-                                <select value={l.gstType} onChange={(e) => setLine(l.key, { gstType: e.target.value as Line['gstType'] })} aria-label="GST type">
+                                <select style={{ minWidth: 120 }} value={l.gstType} onChange={(e) => setLine(l.key, { gstType: e.target.value as Line['gstType'] })} aria-label="GST type">
                                   <option>CGST/SGST</option>
                                   <option>IGST</option>
                                 </select>
                               </td>
                               <td>
-                                <select value={l.taxRate} onChange={(e) => setLine(l.key, { taxRate: e.target.value })} aria-label="Tax rate">
+                                <select style={{ minWidth: 90 }} value={l.taxRate} onChange={(e) => setLine(l.key, { taxRate: e.target.value })} aria-label="Tax rate">
                                   {[...new Set([...TAX_RATES, l.taxRate])].map((t) => <option key={t} value={t}>{t}%</option>)}
                                 </select>
                               </td>
@@ -353,6 +363,88 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
           </div>
         )}
       </BooksGate>
+    </>
+  );
+}
+
+// ------------------------------------------------- reasons master (Credit / Debit Note) ---
+export function NoteReasonsPage() {
+  const { reasons, loading, error, reload } = useNoteReasons();
+  const { canWrite } = useAccess();
+  const { toast } = useStore();
+  const write = canWrite('account_vouchers');
+  const [name, setName] = useState('');
+  const [editId, setEditId] = useState<number | null>(null);
+  const [editName, setEditName] = useState('');
+  const [del, setDel] = useState<NoteReason | null>(null);
+  const fail = (title: string) => (e: unknown) => toast({ kind: 'error', title, message: e instanceof Error ? e.message : String(e) });
+  const add = () => saveNoteReason(null, name, true).then(() => { setName(''); void reload(); }).catch(fail('Could not add the reason'));
+  const rename = (r: NoteReason) => saveNoteReason(r.id, editName, r.active).then(() => { setEditId(null); void reload(); }).catch(fail('Could not save the reason'));
+  return (
+    <>
+      <PageHeader
+        eyebrow="Accounting · Credit / Debit Note"
+        title="Note Reasons"
+        subtitle="The reasons offered on Credit Notes and Debit Notes. Add, rename or switch them off here."
+        actions={<button className="btn" onClick={() => go(av())}><ArrowLeft size={15} /> Vouchers</button>}
+      />
+      <div className="card">
+        {write && (
+          <div className="card-head">
+            <div className="table-search-row" style={{ display: 'flex', gap: 8 }}>
+              <input className="input" placeholder="New reason…" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && void add()} />
+              <button className="btn btn-primary" disabled={!name.trim()} onClick={() => void add()}><Plus size={15} /> Add Reason</button>
+            </div>
+          </div>
+        )}
+        {loading ? (
+          <div className="card-center-msg">Loading reasons…</div>
+        ) : error ? (
+          <Empty title="Not available" text={`${error} — run migration 124_note_reasons.sql first.`} action={<button className="btn" onClick={() => void reload()}>Try again</button>} />
+        ) : reasons.length === 0 ? (
+          <Empty title="No reasons yet" text={`Until you add some, the forms offer: ${DEFAULT_REASONS.join(', ')}.`} />
+        ) : (
+          <div className="table-wrap">
+            <table className="tbl">
+              <thead><tr><th>Reason</th><th>Status</th>{write && <th className="act">Actions</th>}</tr></thead>
+              <tbody>
+                {reasons.map((r) => (
+                  <tr key={r.id}>
+                    <td className="strong">
+                      {editId === r.id ? <input className="input" autoFocus value={editName} onChange={(e) => setEditName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void rename(r); if (e.key === 'Escape') setEditId(null); }} /> : r.name}
+                    </td>
+                    <td>
+                      <span className={`badge ${r.active ? 'b-green' : 'b-neutral'}`}>{r.active ? 'Active' : 'Off'}</span>
+                    </td>
+                    {write && (
+                      <td className="act">
+                        <div className="icon-actions">
+                          {editId === r.id ? (
+                            <button className="icon-btn" title="Save" onClick={() => void rename(r)}><Save size={16} /></button>
+                          ) : (
+                            <button className="icon-btn" title="Rename" onClick={() => { setEditId(r.id); setEditName(r.name); }}><Pencil size={16} /></button>
+                          )}
+                          <button className="btn btn-sm" onClick={() => saveNoteReason(r.id, r.name, !r.active).then(() => reload()).catch(fail('Could not change the status'))}>{r.active ? 'Turn off' : 'Turn on'}</button>
+                          <button className="icon-btn danger" title="Delete" onClick={() => setDel(r)}><Trash2 size={16} /></button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      <Confirm
+        open={!!del}
+        title={`Delete reason "${del?.name ?? ''}"?`}
+        message="Notes already saved keep the reason they were given."
+        confirmLabel="Delete"
+        tone="danger"
+        onClose={() => setDel(null)}
+        onConfirm={() => { const r = del!; deleteNoteReason(r.id).then(() => { toast({ kind: 'success', title: `${r.name} deleted` }); void reload(); }).catch(fail('Could not delete')); }}
+      />
     </>
   );
 }

@@ -145,3 +145,17 @@
 .acct-row-sel td { background: color-mix(in srgb, var(--primary) 12%, var(--surface)) !important; }
 .acct-pick-add { display: flex; align-items: center; gap: 6px; width: 100%; padding: 10px 14px; border: 0; border-top: 1px solid var(--border); background: var(--primary-50); color: var(--primary-ink); font-weight: 700; font-size: 13px; cursor: pointer; text-align: left; }
 .acct-pick-add:hover { background: var(--primary-100); }
+
+/* Note forms: keep the wide line table inside the card instead of stretching the page */
+.acct-stack { min-width: 0; }
+.acct-stack > * { min-width: 0; }
+.acct-stack .table-wrap { max-width: 100%; overflow-x: auto; }
+.acct-stack .form-tbl th.r, .acct-stack .form-tbl td.r { padding-right: 16px; }
+
+/* pickers in the right-hand column open towards the left so the list is never cut off by the card */
+.form-grid.three > :nth-child(3n) .acct-pick-pop { left: auto; right: 0; }
+.acct-pick-pop { width: max(100%, 340px); max-width: min(560px, calc(100vw - 32px)); }
+.acct-pick-row > span:not(.acct-pick-av) { min-width: 0; }
+/* the search inside a drop-down is a plain line, not a second bordered box, even inside a table */
+.tbl .acct-pick-search input, .acct-pick-search input { border: 0 !important; box-shadow: none !important; background: none !important; height: auto; padding: 0; min-width: 0; }
+.tbl .acct-pick-trigger { height: auto; min-height: 40px; }

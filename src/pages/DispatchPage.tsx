@@ -302,6 +302,9 @@ export function NewDispatchModal({ fgId: initial, draftNo, onClose }: { fgId: st
   const totalQty = used.reduce((t, r) => t + (r.q > 0 ? r.q : 0), 0);
   const totalGross = round3(used.reduce((t, r) => t + r.gross, 0));
 
+  // the bags already added with "Add bag" turn green, so the operator can tell them from the one being typed
+  const [confirmedBags, setConfirmedBags] = useState(0);
+
   // EMPTY CRATES (optional, weighed on their own): NET weight = total gross weight − total weight of the empty crates
   const [showCrates, setShowCrates] = useState(false);
   const [crates, setCrates] = useState<{ qty: string; weight: string }[]>([]);
@@ -310,7 +313,6 @@ export function NewDispatchModal({ fgId: initial, draftNo, onClose }: { fgId: st
   const crateKg = round3(crateLines.reduce((t, c) => t + (Number(c.weight) || 0), 0));
   const cratesBad = crateLines.some((c) => !(Number(c.weight) >= 0) || c.weight.trim() === '' || (c.qty.trim() !== '' && !(Number.isInteger(Number(c.qty)) && Number(c.qty) >= 0)));
   const totalKg = round3(Math.max(0, totalGross - crateKg)); // NET weight — what is saved as the dispatch weight
-  const netBad = crateKg > totalGross;
 
   // SCRAP (optional): per type, lines of bag + weight, each type with its subtotal; ADDED (not subtracted), shown beside the net weight
   const prior = useDispatchExtras();
@@ -339,7 +341,7 @@ export function NewDispatchModal({ fgId: initial, draftNo, onClose }: { fgId: st
   }, [loaded, seeded]);
 
   const over = totalQty > avail;
-  const anyBad = used.some((r) => r.qtyBad || r.grossBad) || cratesBad || netBad || scrapBad;
+  const anyBad = used.some((r) => r.qtyBad || r.grossBad) || cratesBad || scrapBad;
   const bagsOk = !!fg && used.length > 0 && totalQty > 0 && !over && !anyBad;
   const invalid = !bagsOk || !vehicle.trim();
   const payloadBags = () =>
@@ -455,8 +457,8 @@ export function NewDispatchModal({ fgId: initial, draftNo, onClose }: { fgId: st
               <thead>
                 <tr>
                   <th>Bag No.</th>
-                  <th>Qty (nags)</th>
                   <th>Weight — gross (KG)</th>
+                  <th>Qty (nags)</th>
                   <th />
                 </tr>
               </thead>
@@ -464,20 +466,20 @@ export function NewDispatchModal({ fgId: initial, draftNo, onClose }: { fgId: st
                 {bags.map((b, i) => {
                   const r = rows[i];
                   return (
-                    <tr key={i}>
+                    <tr key={i} className={!r.empty && (i < confirmedBags || b.packedAt) ? 'bag-done' : ''}>
                       <td className="muted">
                         {i + 1}
                         {b.packedAt && <div className="sub" title="Packed (first saved) at">{fmtDateTime(b.packedAt)}</div>}
                       </td>
                       <td>
-                        <input className={`input num ${r.qtyBad ? 'bad' : ''}`} type="number" inputMode="numeric" min={1} value={b.qty} placeholder={r.qtyHint ? `≈ ${r.qtyHint}` : ''} onChange={(e) => setBag(i, 'qty', e.target.value)} aria-label={`Bag ${i + 1} quantity`} />
-                      </td>
-                      <td>
                         <input className={`input num ${r.grossBad ? 'bad' : ''}`} type="number" inputMode="decimal" min={0} step="any" value={b.gross} placeholder={r.autoKg ? String(r.autoKg) : '0.000'} onChange={(e) => setBag(i, 'gross', e.target.value)} aria-label={`Bag ${i + 1} gross weight`} />
                       </td>
                       <td>
+                        <input className={`input num ${r.qtyBad ? 'bad' : ''}`} type="number" inputMode="numeric" min={1} value={b.qty} placeholder={r.qtyHint ? `≈ ${r.qtyHint}` : ''} onChange={(e) => setBag(i, 'qty', e.target.value)} aria-label={`Bag ${i + 1} quantity`} />
+                      </td>
+                      <td>
                         {bags.length > 1 && (
-                          <button className="icon-btn" title="Remove bag" onClick={() => setBags((list) => list.filter((_, j) => j !== i))}>
+                          <button className="icon-btn" title="Remove bag" onClick={() => { setBags((list) => list.filter((_, j) => j !== i)); setConfirmedBags((c) => (i < c ? c - 1 : c)); }}>
                             <X size={15} />
                           </button>
                         )}
@@ -489,12 +491,12 @@ export function NewDispatchModal({ fgId: initial, draftNo, onClose }: { fgId: st
               <tfoot>
                 <tr>
                   <td>
-                    <button className="btn btn-sm btn-soft" onClick={() => setBags((list) => [...list, emptyBag()])}>
+                    <button className="btn btn-sm btn-soft" onClick={() => { setConfirmedBags(bags.length); setBags((list) => [...list, emptyBag()]); }}>
                       <Plus size={14} /> Add bag
                     </button>
                   </td>
-                  <td className={`strong num ${over ? 'loss' : ''}`}>{fmtNum(totalQty)}</td>
                   <td className="strong num">{totalGross.toFixed(3)} KG</td>
+                  <td className={`strong num ${over ? 'loss' : ''}`}>{fmtNum(totalQty)}</td>
                   <td />
                 </tr>
               </tfoot>
@@ -592,7 +594,6 @@ export function NewDispatchModal({ fgId: initial, draftNo, onClose }: { fgId: st
           {over && <div className="callout err">Total {fmtNum(totalQty)} is more than the {fmtNum(avail)} available for this job.</div>}
           {used.some((r) => r.qtyBad) && <div className="callout warn">Enter the Qty (nags) for every bag that has a weight — or clear the bag.</div>}
           {cratesBad && <div className="callout warn">Every empty-crate line needs a weight; the quantity must be a whole number.</div>}
-          {netBad && <div className="callout err">The empty crates weigh more than the gross weight of the bags.</div>}
           {scrapBad && <div className="callout warn">Every scrap line needs a type and a weight above 0.</div>}
         </>
       )}

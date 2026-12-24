@@ -134,6 +134,8 @@ export interface Voucher {
   /** Credit / Debit Note details (migration 121) */
   noteEffect: string;
   noteCategory: string;
+  /** Increase / Decrease Sales / Purchase (migration 122) */
+  noteImpact: string;
   origInvoiceNo: string;
   origInvoiceDate: string;
   reason: string;
@@ -144,6 +146,9 @@ export interface Voucher {
   createdBy: string;
   createdAt: string;
 }
+
+export const NOTE_IMPACTS = ['Increase Sales', 'Decrease Sales', 'Increase Purchase', 'Decrease Purchase'] as const;
+export type NoteImpact = (typeof NOTE_IMPACTS)[number];
 
 export interface NoteItem {
   itemName: string;

@@ -8,7 +8,7 @@ import { earliestDate } from '../engine';
 import { FySelector, HubCard, av, useAccBooks, type HubCardDef } from '../components';
 import { VIEW_KIND, VoucherForm, VoucherList } from './VoucherPages';
 import { JournalForm, JournalList } from './JournalPages';
-import { NoteForm } from './NotePages';
+import { NoteForm, NoteReasonsPage } from './NotePages';
 import { BillForm, BillList, ItemsPage } from './BillPages';
 import { AccountForm, AccountsList } from './AccountPages';
 import { LedgerList, LedgerView } from './LedgerPages';
@@ -124,6 +124,8 @@ export function AccountVouchersRouter({ query }: { query: URLSearchParams }) {
       return <AccountForm query={query} />;
     case 'items':
       return <ItemsPage />;
+    case 'note-reasons':
+      return <NoteReasonsPage />;
     case 'ledger':
       return <NextBar view={view}><LedgerList /></NextBar>;
     case 'ledger-view':

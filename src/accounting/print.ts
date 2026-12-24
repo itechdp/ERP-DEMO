@@ -203,6 +203,7 @@ export function noteSpec(v: Voucher, names: Record<number, string>, user: string
     info: [
       [`Voucher No :- ${v.no}`, `Date :- ${d(v.date)}`, `Type :- ${credit ? 'CN' : 'DN'} ${v.noteEffect || 'Without Stock'}`],
       [`${v.noteCategory === 'Creditors' ? 'Supplier' : 'Customer'} :- ${party ?? ''}`, `Category :- ${v.noteCategory || (credit ? 'Debtors' : 'Creditors')}`, `Ledger :- ${ledger ?? ''}`],
+      [`Effect :- ${v.noteImpact || (credit ? 'Decrease Sales' : 'Decrease Purchase')}`],
       [`Original Invoice :- ${v.origInvoiceNo || v.billNo || ''}`, `Invoice Date :- ${v.origInvoiceDate ? d(v.origInvoiceDate) : ''}`, `Reason :- ${v.reason}`],
     ],
     widths: [6, 30, 10, 9, 12, 14, 10, 12, 14],
