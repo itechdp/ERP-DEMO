@@ -26,7 +26,7 @@ end $$;
 
 -- any supplier added without a code (this form, a quick add, older code) is numbered here
 create or replace function trg_supplier_code() returns trigger
-language plpgsql set search_path = public as $$
+language plpgsql security definer set search_path = public as $$
 begin
   if new.code is null or btrim(new.code) = '' then
     perform pg_advisory_xact_lock(hashtext('supplier_code'));
@@ -34,6 +34,10 @@ begin
   end if;
   return new;
 end $$;
+
+-- make sure the trigger is really attached (a missing trigger is what makes a blank code fail with "null value in column code")
+drop trigger if exists suppliers_code on suppliers;
+create trigger suppliers_code before insert on suppliers for each row execute function trg_supplier_code();
 
 revoke all on function _next_supplier_code() from public, anon, authenticated;
 revoke all on function next_supplier_code() from public, anon;

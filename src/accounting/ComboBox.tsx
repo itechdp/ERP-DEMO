@@ -1,6 +1,7 @@
 // A drop-down for a free-text field: the box shows the chosen text; clicking opens a list with its own search at the top.
 // Pick a row, or type something new in the search and choose "Use …". Same look as the account picker.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Plus, Search as SearchIcon, X } from 'lucide-react';
 
 export interface ComboOption {
@@ -15,15 +16,16 @@ export function ComboBox({ value, onChange, options, placeholder, ariaLabel, foo
   const [hi, setHi] = useState(0);
   const [box, setBox] = useState<{ left: number; top: number; width: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const down = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    const down = (e: MouseEvent) => { const t = e.target as Node; if (!ref.current?.contains(t) && !pop.current?.contains(t)) setOpen(false); };
     // scrolling the page moves the list with its box (it is only dropped if the box itself scrolls out of view)
     const follow = (e: Event) => {
-      if (e.target instanceof Node && ref.current?.contains(e.target)) return;
+      if (e.target instanceof Node && (ref.current?.contains(e.target) || pop.current?.contains(e.target))) return;
       const r = ref.current?.getBoundingClientRect();
       if (!r || r.bottom < 0 || r.top > window.innerHeight) return setOpen(false);
-      const width = Math.max(r.width, 340);
+      const width = Math.min(Math.max(r.width, 300), 480);
       setBox({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), top: r.bottom + 6, width });
     };
     document.addEventListener('mousedown', down);
@@ -46,7 +48,7 @@ export function ComboBox({ value, onChange, options, placeholder, ariaLabel, foo
     if (open) return setOpen(false);
     const r = ref.current?.getBoundingClientRect();
     if (r) {
-      const width = Math.max(r.width, 340);
+      const width = Math.min(Math.max(r.width, 300), 480);
       setBox({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), top: r.bottom + 6, width });
     }
     setQ('');
@@ -80,8 +82,8 @@ export function ComboBox({ value, onChange, options, placeholder, ariaLabel, foo
         )}
         <ChevronDown size={15} className="muted" />
       </button>
-      {open && (
-        <div className="acct-pick-pop" style={box ? { position: 'fixed', left: box.left, top: box.top, width: box.width, right: 'auto' } : undefined}>
+      {open && createPortal(
+        <div className="acct-pick-pop combo-pop" ref={pop} style={box ? { position: 'fixed', left: box.left, top: box.top, width: box.width, right: 'auto' } : undefined}>
           <div className="acct-pick-search">
             <SearchIcon size={14} />
             <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }} onKeyDown={onKey} placeholder="Search or type a new one…" aria-label="Search" />
@@ -102,7 +104,8 @@ export function ComboBox({ value, onChange, options, placeholder, ariaLabel, foo
             )}
           </div>
           {footer}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

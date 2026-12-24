@@ -159,3 +159,5 @@
 /* the search inside a drop-down is a plain line, not a second bordered box, even inside a table */
 .tbl .acct-pick-search input, .acct-pick-search input { border: 0 !important; box-shadow: none !important; background: none !important; height: auto; padding: 0; min-width: 0; }
 .tbl .acct-pick-trigger { height: auto; min-height: 40px; }
+.combo-pop { position: fixed; z-index: 400; max-width: calc(100vw - 16px); }
+.combo-pop { min-width: 0; }
