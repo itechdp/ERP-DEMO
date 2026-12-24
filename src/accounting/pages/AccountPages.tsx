@@ -18,7 +18,8 @@ type Tab = 'all' | 'customer' | 'supplier' | 'other';
 export function AccountsList() {
   const { books, loading, error, reload } = useAccBooks();
   const { canWrite } = useAccess();
-  const { toast } = useStore();
+  const { toast, masters } = useStore();
+  const codeById = useMemo(() => new Map(masters.customerList.map((c) => [c.id, c.code])), [masters.customerList]);
   const [q, setQ] = useState('');
   const [tab, setTab] = useState<Tab>('all');
   const [group, setGroup] = useState('');
@@ -31,8 +32,8 @@ export function AccountsList() {
       all
         .filter((a) => tab === 'all' || typeOf(a) === tab)
         .filter((a) => !group || a.group === group)
-        .filter((a) => matches(q, a.name, a.group, a.mobileNo, a.city, a.state, a.gstinNo, a.panNo, a.area, a.pincode)),
-    [all, tab, group, q],
+        .filter((a) => matches(q, a.name, a.customerId != null ? codeById.get(a.customerId) : '', a.group, a.mobileNo, a.city, a.state, a.gstinNo, a.panNo, a.area, a.pincode)),
+    [all, tab, group, q, codeById],
   );
   const pg = usePaged(rows, `${tab}${group}${q}`);
   const count = (t: Tab) => (t === 'all' ? all.length : all.filter((a) => typeOf(a) === t).length);
@@ -72,7 +73,7 @@ export function AccountsList() {
           </div>
           <div className="card-head">
             <div className="table-search-row">
-              <Search value={q} onChange={setQ} placeholder="Search by name, group, mobile, city, GSTIN…" />
+              <Search value={q} onChange={setQ} placeholder="Search by name, customer code, group, mobile, city, GSTIN…" />
               <select className="filter" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Group">
                 <option value="">All groups</option>
                 {GROUP_NAMES.map((g) => (
@@ -95,6 +96,7 @@ export function AccountsList() {
                 <thead>
                   <tr>
                     <th>Account Name</th>
+                    <th>Type</th>
                     <th>Group Name</th>
                     <th className="r">Opening Balance</th>
                     <th>Mobile No.</th>
@@ -107,11 +109,9 @@ export function AccountsList() {
                 <tbody>
                   {pg.rows.map((a) => (
                     <tr key={a.id} className="row-click" onClick={() => go(av('account', { id: a.id, mode: 'view' }))}>
-                      <td className="strong">
-                        {a.name}
-                        {a.customerId ? <span className="chip" style={{ marginLeft: 8 }}>Customer</span> : a.supplierId ? <span className="chip" style={{ marginLeft: 8 }}>Supplier</span> : null}
-                      </td>
-                      <td>{a.group}</td>
+                      <td className="strong">{a.name}</td>
+                      <td className="nowrap">{a.customerId ? <span className="chip">Customer</span> : a.supplierId ? <span className="chip">Supplier</span> : <span className="muted">—</span>}</td>
+                      <td className="nowrap">{a.group}</td>
                       <td className="r">
                         <DrCr amount={a.opening} />
                       </td>
@@ -307,7 +307,7 @@ export function AccountForm({ query }: { query: URLSearchParams }) {
                           <option value="">Select Customer</option>
                           {customers.map((c) => (
                             <option key={c.id} value={c.id} disabled={linkedC.has(c.id)}>
-                              {c.name}
+                              {c.code ? `${c.code} · ` : ''}{c.name}
                               {linkedC.has(c.id) ? ' (already has an account)' : ''}
                             </option>
                           ))}
@@ -320,7 +320,7 @@ export function AccountForm({ query }: { query: URLSearchParams }) {
                           <option value="">Select Supplier</option>
                           {suppliers.map((s) => (
                             <option key={s.id} value={s.id} disabled={linkedS.has(s.id)}>
-                              {s.name}
+                              {s.code ? `${s.code} · ` : ''}{s.name}
                               {linkedS.has(s.id) ? ' (already has an account)' : ''}
                             </option>
                           ))}

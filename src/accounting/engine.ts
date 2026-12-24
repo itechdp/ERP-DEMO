@@ -15,7 +15,9 @@ import {
   TRADING_EXPENSE_GROUPS,
   TRADING_INCOME_GROUPS,
   type Account,
+  type Bill,
   type BillItem,
+  type BillKind,
   type Books,
   type Denomination,
   type GroupNature,
@@ -206,6 +208,10 @@ export interface LedgerEntry {
   sourceType: SourceType;
   sourceId: number;
   voucherNo: string;
+  /** the bill(s) this entry is for: the bill's own no., or the bills a receipt / payment settles */
+  billNo?: string;
+  /** how the money moved: Cheque 123456, RTGS UTR … (bank vouchers) */
+  bankRef?: string;
 }
 
 const nameMap = (books: Books) => {
@@ -223,13 +229,16 @@ export function ledgerEntries(books: Books, accountId: number): LedgerEntry[] {
     const sales = b.kind === 'sales';
     out.push({
       date: dateOf(b.date, b.createdAt), particulars: `${sales ? 'Sales' : 'Purchase'} Bill ${b.no}`, narration: '', refNo: b.refNo,
-      debit: sales ? b.total : 0, credit: sales ? 0 : b.total, sourceType: sales ? 'sales_bill' : 'purchase_bill', sourceId: b.id, voucherNo: b.no,
+      debit: sales ? b.total : 0, credit: sales ? 0 : b.total, sourceType: sales ? 'sales_bill' : 'purchase_bill', sourceId: b.id, voucherNo: b.no, billNo: b.no,
     });
   }
   for (const v of books.vouchers) {
     const label = SOURCE_LABEL[KIND_SOURCE[v.kind]];
     const date = dateOf(v.date, v.createdAt);
-    const base = { date, narration: v.narration, refNo: v.refNo, sourceType: KIND_SOURCE[v.kind], sourceId: v.id, voucherNo: v.no };
+    const settled = books.allocations.filter((a) => a.voucherId === v.id).map((a) => books.bills.find((b) => b.id === a.billId)?.no).filter(Boolean) as string[];
+    const billNo = settled.length ? settled.join(', ') : v.billNo;
+    const bankRef = [v.txnType, v.chequeNo].filter(Boolean).join(' ');
+    const base = { date, narration: v.narration, refNo: v.refNo, sourceType: KIND_SOURCE[v.kind], sourceId: v.id, voucherNo: v.no, billNo, bankRef };
     if (v.from === accountId) out.push({ ...base, particulars: `${label} ${v.no} → ${names[v.to] ?? ''}`.trim(), debit: 0, credit: v.amount });
     if (v.to === accountId) out.push({ ...base, particulars: `${label} ${v.no} ← ${names[v.from] ?? ''}`.trim(), debit: v.amount, credit: 0 });
   }
@@ -635,10 +644,11 @@ export function dashboardData(books: Books, fy: FyRange): DashboardData {
       if (v.kind === 'bank_receipt') bankCollection += v.amount;
       else cashCollection += v.amount;
       bars[date.slice(0, 7)].receipts++;
-    } else bars[date.slice(0, 7)].payments++;
+    } else if (v.kind !== 'credit_note' && v.kind !== 'debit_note') bars[date.slice(0, 7)].payments++;
     bumpNominal(v.from, -v.amount, date);
     bumpNominal(v.to, v.amount, date);
-    recent.push({ no: v.no, type: receipt ? 'Receipt' : 'Payment', party: (receipt ? names[v.from] : names[v.to]) || '—', amount: v.amount, date, sourceType: KIND_SOURCE[v.kind], id: v.id });
+    const note = v.kind === 'credit_note' || v.kind === 'debit_note';
+    recent.push({ no: v.no, type: receipt ? 'Receipt' : note ? 'Journal' : 'Payment', party: (receipt || v.kind === 'credit_note' ? names[v.from] : names[v.to]) || '—', amount: v.amount, date, sourceType: KIND_SOURCE[v.kind], id: v.id });
   }
   for (const j of books.journals) {
     const date = dateOf(j.date, j.createdAt);
@@ -750,4 +760,113 @@ export function earliestDate(books: Books): string | null {
   for (const b of books.bills) see(dateOf(b.date, b.createdAt));
   for (const e of books.exchanges) see(dateOf(e.date, e.createdAt));
   return min;
+}
+
+// ------------------------------------------------------- bill settlement ---
+/** bill id → amount settled by receipts / payments (leaving out one voucher, for the form that is editing it) */
+export function billPaidMap(books: Books, exceptVoucher?: number): Map<number, number> {
+  const m = new Map<number, number>();
+  for (const a of books.allocations) if (a.voucherId !== exceptVoucher) m.set(a.billId, round2((m.get(a.billId) ?? 0) + a.amount));
+  return m;
+}
+
+export type BillSettle = { paid: number; pending: number; status: 'Paid' | 'Part Paid' | 'Unpaid' | 'Cash' };
+export function billSettle(b: Bill, paidMap: Map<number, number>): BillSettle {
+  if (b.mode !== 'Debit') return { paid: 0, pending: 0, status: 'Cash' };
+  const paid = Math.min(paidMap.get(b.id) ?? 0, b.total);
+  const pending = round2(b.total - paid);
+  return { paid, pending, status: pending <= 0 ? 'Paid' : paid > 0 ? 'Part Paid' : 'Unpaid' };
+}
+
+/** the party's bills that still have something pending, oldest first — what a receipt (sales bills) / payment (purchase bills) can settle */
+export function openBills(books: Books, kind: BillKind, account: number, exceptVoucher?: number): { bill: Bill; pending: number }[] {
+  const paid = billPaidMap(books, exceptVoucher);
+  return books.bills
+    .filter((b) => b.kind === kind && b.mode === 'Debit' && b.account === account)
+    .map((b) => ({ bill: b, pending: billSettle(b, paid).pending }))
+    .filter((x) => x.pending > 0)
+    .sort((a, b) => dateOf(a.bill.date, a.bill.createdAt).localeCompare(dateOf(b.bill.date, b.bill.createdAt)) || a.bill.id - b.bill.id);
+}
+
+// ------------------------------------------- receivable / payable: due dates ---
+const dayNumber = (iso: string) => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86400000);
+/** today as YYYY-MM-DD in the user's own time zone */
+export function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export interface DueRow {
+  no: string;
+  billDate: string;
+  /** '' = no due date (opening balance / other entries) */
+  due: string;
+  pending: number;
+  /** days left to the due date (negative = overdue by that many days); null when there is no due date */
+  days: number | null;
+}
+export type DueStatus = 'Overdue' | 'Due soon' | 'Not due' | 'No due date';
+export interface AgingRow {
+  account: Account;
+  balance: number;
+  rows: DueRow[];
+  overdue: number;
+  maxOverdueDays: number;
+  dueSoon: number;
+  /** nearest due date among bills not yet overdue */
+  nextDue: string;
+  status: DueStatus;
+}
+export const DUE_SOON_DAYS = 7;
+
+/**
+ * Each outstanding account split into its unpaid bills with a due date (bill date + credit days).
+ * The bills a receipt / payment was settled against (migration 116) are taken off first; money that came in without choosing a bill
+ * (older vouchers, advances) is then taken off the OLDEST bills, so the bills always add up to the account's balance. What the bills do not
+ * explain (opening balance, journals) is listed as "Opening balance / other" with no due date.
+ */
+export function receivableAging(books: Books, list: { account: Account; balance: number }[], which: 'receivable' | 'payable', today = todayIso()): AgingRow[] {
+  const kind: BillKind = which === 'receivable' ? 'sales' : 'purchase';
+  return list.map(({ account, balance }) => {
+    const open = openBills(books, kind, account.id);
+    let excess = round2(open.reduce((t, x) => t + x.pending, 0) - balance);
+    const rows: DueRow[] = [];
+    for (const { bill, pending } of open) {
+      let p = pending;
+      if (excess > 0.004) {
+        const cut = Math.min(excess, p);
+        p = round2(p - cut);
+        excess = round2(excess - cut);
+      }
+      if (p <= 0.004) continue;
+      const due = bill.dueDate || addDaysIso(dateOf(bill.date, bill.createdAt), bill.creditDays ?? account.creditDays ?? 0);
+      rows.push({ no: bill.no, billDate: bill.date, due, pending: p, days: dayNumber(due) - dayNumber(today) });
+    }
+    const explained = round2(rows.reduce((t, r) => t + r.pending, 0));
+    if (balance - explained > 0.004) rows.push({ no: 'Opening balance / other entries', billDate: '', due: '', pending: round2(balance - explained), days: null });
+    const late = rows.filter((r) => r.days != null && r.days < 0);
+    const soon = rows.filter((r) => r.days != null && r.days >= 0 && r.days <= DUE_SOON_DAYS);
+    const upcoming = rows.filter((r) => r.days != null && r.days >= 0).sort((a, b) => a.due.localeCompare(b.due));
+    const dated = rows.some((r) => r.days != null);
+    return {
+      account, balance, rows,
+      overdue: round2(late.reduce((t, r) => t + r.pending, 0)),
+      maxOverdueDays: late.length ? Math.max(...late.map((r) => -(r.days as number))) : 0,
+      dueSoon: round2(soon.reduce((t, r) => t + r.pending, 0)),
+      nextDue: upcoming[0]?.due ?? '',
+      status: late.length ? 'Overdue' : soon.length ? 'Due soon' : dated ? 'Not due' : 'No due date',
+    };
+  });
+}
+const addDaysIso = (iso: string, n: number) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+/** "Overdue by 12 days" · "Due today" · "Due in 3 days" */
+export function dueText(days: number | null): string {
+  if (days == null) return '—';
+  if (days < 0) return `Overdue by ${-days} day${days === -1 ? '' : 's'}`;
+  if (days === 0) return 'Due today';
+  return `Due in ${days} day${days === 1 ? '' : 's'}`;
 }

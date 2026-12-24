@@ -1,18 +1,19 @@
 // Cash Receipt · Cash Payment · Bank Receipt · Bank Payment · Contra Entry — one list and one form, configured per type.
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowLeftRight, ArrowUp, ArrowUpFromLine, Banknote, Eye, Landmark, Pencil, Plus, RefreshCw, Save, Trash2, Wallet } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowLeftRight, ArrowUp, ArrowUpFromLine, Banknote, Eye, FileMinus, FilePlus, Landmark, Pencil, Plus, RefreshCw, Save, Trash2, Wallet } from 'lucide-react';
 import { useAccess } from '../../auth/access';
 import { Confirm, Empty, Field, PageHeader, Search, go, type Icon } from '../../components/ui';
 import { fmtDate, matches } from '../../components/format';
 import { usePaged } from '../../components/Pager';
 import { DocButtons, ListButtons } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
-import { accountBalance, denominationFromPayload, denominationPayload, denominationTotal, inr, num, round2, type DenomInput } from '../engine';
+import { BillPicker } from '../SettleBills';
+import { accountBalance, openBills, denominationFromPayload, denominationPayload, denominationTotal, inr, num, round2, type DenomInput } from '../engine';
 import { dateOf, defaultVoucherDate, inFy, useFy } from '../fy';
 import { ACC_FORMS, voucherSpec } from '../print';
 import { deleteEntry, fetchDraft, saveDraftEdits, saveVoucher } from '../service';
-import { BANK_CASH_GROUPS, CASH_GROUPS, KIND_SOURCE, type Account, type Draft, type Voucher, type VoucherKind } from '../types';
-import { AccountPicker, BalanceCard, BooksGate, DenominationInput, FyDateHint, FySelector, av, goBack, useAccBooks } from '../components';
+import { BANK_CASH_GROUPS, CASH_GROUPS, KIND_SOURCE, TXN_TYPES, type Account, type Draft, type Voucher, type VoucherKind } from '../types';
+import { AccountPicker, nextAccNo, BalanceCard, BooksGate, DenominationInput, FyDateHint, FySelector, av, goBack, useAccBooks } from '../components';
 import { earliestDate } from '../engine';
 
 interface KindCfg {
@@ -41,6 +42,8 @@ export const KIND_CFG: Record<VoucherKind, KindCfg> = {
   bank_receipt: { title: 'Bank Receipt', view: 'bank-receipt', icon: Landmark, amountLabel: 'Received Amount', fromGroups: null, toGroups: BANK_CASH_GROUPS, fromPlaceholder: 'Select party account', toPlaceholder: 'Select bank account', fromCard: 'From Account — Payable', toCard: 'To Account — Bank Balance', verb: 'receipt', cash: false, bank: true, receipt: true, tone: 'in' },
   bank_payment: { title: 'Bank Payment', view: 'bank-payment', icon: ArrowUpFromLine, amountLabel: 'Paid Amount', fromGroups: BANK_CASH_GROUPS, toGroups: null, fromPlaceholder: 'Select bank account', toPlaceholder: 'Select party account', fromCard: 'From Account — Bank Balance', toCard: 'To Account — Amount Owed', verb: 'payment', cash: false, bank: true, receipt: false, tone: 'out' },
   contra: { title: 'Contra Entry', view: 'contra-entry', icon: ArrowLeftRight, amountLabel: 'Transfer Amount', fromGroups: BANK_CASH_GROUPS, toGroups: BANK_CASH_GROUPS, fromPlaceholder: 'Select bank/cash account', toPlaceholder: 'Select bank/cash account', fromCard: 'From Account — Balance', toCard: 'To Account — Balance', verb: 'transfer', cash: false, bank: false, receipt: false, tone: 'jv' },
+  credit_note: { title: 'Credit Note', view: 'credit-note', icon: FileMinus, amountLabel: 'Credit Note Amount', fromGroups: null, toGroups: null, fromPlaceholder: 'Select customer account', toPlaceholder: 'Select Sales Return / other account', fromCard: 'Customer Account — Credited', toCard: 'Sales Return / Other Account — Debited', verb: 'credit note', cash: false, bank: false, receipt: true, tone: 'out' },
+  debit_note: { title: 'Debit Note', view: 'debit-note', icon: FilePlus, amountLabel: 'Debit Note Amount', fromGroups: null, toGroups: null, fromPlaceholder: 'Select Purchase Return / other account', toPlaceholder: 'Select supplier account', fromCard: 'Purchase Return / Other Account — Credited', toCard: 'Supplier Account — Debited', verb: 'debit note', cash: false, bank: false, receipt: false, tone: 'in' },
 };
 
 export const VIEW_KIND: Record<string, VoucherKind> = Object.fromEntries(Object.entries(KIND_CFG).map(([k, c]) => [c.view, k as VoucherKind]));
@@ -58,6 +61,7 @@ export function VoucherList({ kind }: { kind: VoucherKind }) {
   const [del, setDel] = useState<Voucher | null>(null);
   const write = canWrite('account_vouchers');
   const names = useMemo(() => nameMap(books?.accounts ?? []), [books]);
+  const settledOf = (vid: number) => (books?.allocations ?? []).filter((a) => a.voucherId === vid).map((a) => ({ no: books?.bills.find((b) => b.id === a.billId)?.no ?? '', amount: a.amount }));
   const rows = useMemo(
     () =>
       (books?.vouchers ?? [])
@@ -80,7 +84,7 @@ export function VoucherList({ kind }: { kind: VoucherKind }) {
             <button className="btn btn-subtle" onClick={() => go(av())}>
               <ArrowLeft size={15} /> Vouchers
             </button>
-            <ListButtons doc={() => ({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ no: r.no, date: r.date, from: names[r.from], to: names[r.to], ref: r.refNo, amount: r.amount })), cols: [{ label: 'Voucher No.', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'From Account', key: 'from', width: 26 }, { label: 'To Account', key: 'to', width: 26 }, { label: 'Ref / Reg. No.', key: 'ref' }, { label: 'Amount (₹)', key: 'amount', kind: 'money' }], totals: ['amount'] })} />
+            <ListButtons doc={() => ({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ no: r.no, date: r.date, from: names[r.from], to: names[r.to], txn: r.txnType, txnNo: r.chequeNo, bills: settledOf(r.id).map((x) => x.no).join(', ') || r.billNo, amount: r.amount })), cols: [{ label: 'Voucher No.', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'From Account', key: 'from', width: 26 }, { label: 'To Account', key: 'to', width: 26 }, ...(cfg.bank ? [{ label: 'Transaction Type', key: 'txn', width: 16 }, { label: 'Cheque / UTR / Ref. No.', key: 'txnNo', width: 22 }] : []), ...(kind === 'contra' ? [] : [{ label: 'Against Bills', key: 'bills', width: 26 }]), { label: 'Amount (₹)', key: 'amount', kind: 'money' as const }], totals: ['amount'] })} />
             {write && (
               <button className="btn btn-primary" onClick={() => go(av(cfg.view, { new: 1 }))}>
                 <Plus size={15} /> Add {cfg.title}
@@ -135,7 +139,7 @@ export function VoucherList({ kind }: { kind: VoucherKind }) {
                               <Pencil size={16} />
                             </button>
                           )}
-                          <DocButtons compact build={(u) => voucherSpec(r, names, u)} />
+                          <DocButtons compact build={(u) => voucherSpec(r, names, u, settledOf(r.id))} />
                           {write && (
                             <button className="icon-btn danger" title="Delete" aria-label={`Delete ${r.no}`} onClick={() => setDel(r)}>
                               <Trash2 size={16} />
@@ -194,9 +198,11 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
   const leave = () => goBack(back, draftId ? 'voucher-approvals' : listRoute);
 
   const record = id ? books?.vouchers.find((v) => v.id === id && v.kind === kind) : undefined;
-  const [f, setF] = useState({ from: null as number | null, to: null as number | null, amount: '', date: defaultVoucherDate(fy), narration: '', refNo: '', billNo: '', chequeNo: '', chequeDate: '', drawnOn: '' });
+  const settledOf = (vid: number) => (books?.allocations ?? []).filter((a) => a.voucherId === vid).map((a) => ({ no: books?.bills.find((b) => b.id === a.billId)?.no ?? '', amount: a.amount }));
+  const [f, setF] = useState({ from: null as number | null, to: null as number | null, amount: '', date: defaultVoucherDate(fy), narration: '', refNo: '', billNo: '', chequeNo: '', txnType: '', drawnOn: '' });
   const [den, setDen] = useState<DenomInput>({});
   const [ret, setRet] = useState<DenomInput>({});
+  const [bill, setBill] = useState<number | null>(null); // the bill this receipt / payment is against
   const [loaded, setLoaded] = useState(!id && !draftId);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -206,9 +212,10 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
   useEffect(() => {
     if (!id || loaded || !books) return;
     if (!record) return;
-    setF({ from: record.from, to: record.to, amount: String(record.amount), date: record.date, narration: record.narration, refNo: record.refNo, billNo: record.billNo, chequeNo: record.chequeNo, chequeDate: record.chequeDate, drawnOn: record.drawnOn });
+    setF({ from: record.from, to: record.to, amount: String(record.amount), date: record.date, narration: record.narration, refNo: record.refNo, billNo: record.billNo, chequeNo: record.chequeNo, txnType: record.txnType, drawnOn: record.drawnOn });
     setDen(denominationFromPayload(record.denomination));
     setRet(denominationFromPayload(record.returnDenomination));
+    setBill(books.allocations.find((a) => a.voucherId === record.id)?.billId ?? null);
     setLoaded(true);
   }, [id, loaded, books, record]);
 
@@ -241,11 +248,21 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
   const fromAcc = accounts.find((a) => a.id === f.from);
   const toAcc = accounts.find((a) => a.id === f.to);
 
+  // receipts settle the party's Sales Bills, payments its Purchase Bills (not contra)
+  const settle = kind !== 'contra';
+  const party = cfg.receipt ? f.from : f.to;
+  const setParty = (k: 'from' | 'to') => (v: number | null) => { set(k, v); if ((k === 'from') === cfg.receipt) { setBill(null); set('billNo', ''); } };
+  const unpaid = useMemo(() => (books && settle && party ? openBills(books, cfg.receipt ? 'sales' : 'purchase', party, id ?? undefined) : []), [books, settle, party, cfg.receipt, id]);
+  const billPick = unpaid.find((x) => x.bill.id === bill);
+  const settledNow = billPick ? Math.min(amountNum, billPick.pending) : 0;
+
   const payload = () => ({
     ...f,
     amount: f.amount,
     denomination: cfg.cash ? denominationPayload(den) : null,
     returnDenomination: cfg.cash && change > 0 ? denominationPayload(ret) : null,
+    billNo: billPick ? billPick.bill.no : '',
+    allocations: settle && billPick && settledNow > 0 ? [{ billId: billPick.bill.id, amount: settledNow }] : [],
   });
 
   const save = async () => {
@@ -269,7 +286,7 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
     if (f.from && f.to && f.from === f.to) return toast({ kind: 'error', title: 'From Account and To Account must be different' });
     setBusy(true);
     try {
-      await saveDraftEdits(draftId, { voucherType: kind === 'contra' ? draft?.voucherType : kind, from: f.from, to: f.to, amount: round2(amountNum), date: f.date, narration: f.narration, refNo: f.refNo, chequeNo: f.chequeNo });
+      await saveDraftEdits(draftId, { voucherType: kind === 'contra' || kind === 'credit_note' || kind === 'debit_note' ? draft?.voucherType : kind, from: f.from, to: f.to, amount: round2(amountNum), date: f.date, narration: f.narration, refNo: f.refNo, chequeNo: f.chequeNo });
       toast({ kind: 'success', title: 'Draft saved', message: 'Approve it from the list when ready.' });
       leave();
     } catch (e) {
@@ -289,7 +306,7 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
         subtitle={draft ? `Proposed from ${draft.sourceRef} — nothing is recorded until you save it.` : undefined}
         actions={
           <>
-            {isView && record && <DocButtons build={(u) => voucherSpec(record, nameMap(accounts), u)} />}
+            {isView && record && <DocButtons build={(u) => voucherSpec(record, nameMap(accounts), u, settledOf(record.id))} />}
             <button className="btn" onClick={leave}>
               <ArrowLeft size={15} /> Back
             </button>
@@ -308,10 +325,10 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
                 <div className="acct-stack">
                   <div className="form-grid three">
                     <Field label="From Account" required>
-                      <AccountPicker accounts={fromList} value={f.from} onChange={(v) => set('from', v)} placeholder={cfg.fromPlaceholder} exclude={kind === 'contra' ? f.to : null} disabled={isView} emptyText={cfg.fromGroups ? 'No matching accounts — add a cash / bank account under Account Vouchers → Account' : undefined} />
+                      <AccountPicker groups={cfg.fromGroups} accounts={fromList} value={f.from} onChange={setParty('from')} placeholder={cfg.fromPlaceholder} exclude={kind === 'contra' ? f.to : null} disabled={isView} emptyText={cfg.fromGroups ? 'No matching accounts — add a cash / bank account under Account Vouchers → Account' : undefined} />
                     </Field>
                     <Field label="To Account" required hint={cfg.toGroups === CASH_GROUPS && toList.length === 0 ? 'No Cash accounts yet — add one under Accounts with Group Name "Cash-in-Hand".' : undefined}>
-                      <AccountPicker accounts={toList} value={f.to} onChange={(v) => set('to', v)} placeholder={cfg.toPlaceholder} exclude={kind === 'contra' ? f.from : null} disabled={isView} emptyText={cfg.toGroups ? 'No matching accounts — add a cash / bank account under Account Vouchers → Account' : undefined} />
+                      <AccountPicker groups={cfg.toGroups} accounts={toList} value={f.to} onChange={setParty('to')} placeholder={cfg.toPlaceholder} exclude={kind === 'contra' ? f.from : null} disabled={isView} emptyText={cfg.toGroups ? 'No matching accounts — add a cash / bank account under Account Vouchers → Account' : undefined} />
                     </Field>
                     <Field label={cfg.amountLabel} required>
                       <input className="input" type="number" min={0} step="0.01" placeholder="0.00" value={f.amount} onChange={(e) => set('amount', e.target.value)} />
@@ -321,21 +338,21 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
                       <FyDateHint date={f.date} />
                     </Field>
                     <Field label="Voucher Number (Auto)">
-                      <div className="acct-auto">{record ? record.no : 'Auto-generated on save'}</div>
+                      <div className="acct-auto" title="Given when you save"><b className="mono">{record ? record.no : nextAccNo((books?.vouchers ?? []).map((v) => v.no), ({ cash_receipt: 'CR-', cash_payment: 'CP-', bank_receipt: 'BR-', bank_payment: 'BP-', credit_note: 'CN-', debit_note: 'DN-' } as Record<string, string>)[kind] ?? 'CE-', f.date)}</b></div>
                     </Field>
-                    {!cfg.bank && (
-                      <Field label="Ref / Registration No.">
-                        <input className="input" placeholder="e.g. GJ06AB1234" value={f.refNo} onChange={(e) => set('refNo', e.target.value.toUpperCase())} />
-                      </Field>
-                    )}
                     {cfg.bank && (
                       <>
-                        <Field label="Cheque / D.D. No.">
-                          <input className="input" placeholder="Optional" value={f.chequeNo} onChange={(e) => set('chequeNo', e.target.value)} />
+                        <Field label="Transaction Type">
+                          <select value={f.txnType} onChange={(e) => setF((x) => ({ ...x, txnType: e.target.value, chequeNo: e.target.value ? x.chequeNo : '' }))}>
+                            <option value="">Select type</option>
+                            {TXN_TYPES.map((t) => <option key={t.value} value={t.value}>{t.value}</option>)}
+                          </select>
                         </Field>
-                        <Field label="Cheque Date">
-                          <input className="input" type="date" value={f.chequeDate} onChange={(e) => set('chequeDate', e.target.value)} />
-                        </Field>
+                        {f.txnType && (
+                          <Field label={TXN_TYPES.find((t) => t.value === f.txnType)?.numberLabel ?? 'Reference No.'}>
+                            <input className="input" placeholder="Optional" value={f.chequeNo} onChange={(e) => set('chequeNo', e.target.value)} />
+                          </Field>
+                        )}
                         {kind === 'bank_receipt' && (
                           <Field label="Drawn On">
                             <input className="input" placeholder="Bank name" value={f.drawnOn} onChange={(e) => set('drawnOn', e.target.value)} />
@@ -343,14 +360,9 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
                         )}
                       </>
                     )}
-                    {cfg.receipt && (
-                      <Field label="Bill No.">
-                        <input className="input" placeholder="Optional" value={f.billNo} onChange={(e) => set('billNo', e.target.value)} />
-                      </Field>
-                    )}
-                    {cfg.bank && (
-                      <Field label="Ref / Registration No.">
-                        <input className="input" placeholder="e.g. GJ06AB1234" value={f.refNo} onChange={(e) => set('refNo', e.target.value.toUpperCase())} />
+                    {settle && (
+                      <Field label="Bill No." hint={billPick ? `${inr(settledNow)} of this ${cfg.verb} goes to ${billPick.bill.no} — ${inr(Math.max(billPick.pending - settledNow, 0))} will stay pending${amountNum > billPick.pending ? `; ${inr(amountNum - billPick.pending)} extra stays as an advance` : ''}.` : undefined}>
+                        <BillPicker options={unpaid} value={bill} onChange={setBill} paying={settledNow} disabled={isView || !party} emptyText={party ? 'No unpaid bills attached to this account' : 'Select the party account first'} />
                       </Field>
                     )}
                   </div>

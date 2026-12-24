@@ -1,11 +1,11 @@
 // Accounting Report — Day Book, Receivable, Payable, Balance Sheet and Profit & Loss.
 import { useMemo, useState } from 'react';
-import { ArrowLeft, BarChart3, Calendar, ChevronRight, IndianRupee, Scale, Target, TrendingDown, TrendingUp, Users } from 'lucide-react';
-import { Empty, Kpi, PageHeader, Search, go } from '../../components/ui';
+import { AlertTriangle, ArrowLeft, BarChart3, Calendar, ChevronDown, ChevronRight, Clock, ScrollText, IndianRupee, Scale, Target, TrendingDown, TrendingUp } from 'lucide-react';
+import { Empty, Kpi, PageHeader, Search, Tabs, go } from '../../components/ui';
 import { fmtDate, matches } from '../../components/format';
 import { usePaged } from '../../components/Pager';
 import { DocButtons, ListButtons } from '../../export/docOutput';
-import { balanceSheet, dayBookDays, dayBookEntries, earliestDate, inr, profitLoss, receivablePayable, type GroupLine } from '../engine';
+import { balanceSheet, dayBookDays, dayBookEntries, dueText, earliestDate, inr, profitLoss, receivableAging, receivablePayable, type AgingRow, type DueStatus, type GroupLine } from '../engine';
 import { useFy } from '../fy';
 import { ACC_FORMS } from '../print';
 import type { SheetSpec } from '../../export/xlsxSheet';
@@ -151,8 +151,8 @@ export function DayBookView({ date }: { date: string }) {
                     <tr key={`${r.sourceType}-${r.sourceId}`} className="row-click" onClick={() => setDetail(r)}>
                       <td>{r.voucherType}</td>
                       <td className="acct-no">{r.voucherNo}</td>
-                      <td>{r.debitLabel}</td>
-                      <td>{r.creditLabel}</td>
+                      <td className="acct-debit">{r.debitLabel}</td>
+                      <td className="acct-credit">{r.creditLabel}</td>
                       <td className="r num strong nowrap">{inr(r.amount)}</td>
                     </tr>
                   ))}
@@ -179,71 +179,95 @@ export function DayBookView({ date }: { date: string }) {
 }
 
 // --------------------------------------------------- receivable / payable ---
+type DueTab = 'all' | 'overdue' | 'soon' | 'notdue';
+const STATUS_BADGE: Record<DueStatus, string> = { Overdue: 'b-red', 'Due soon': 'b-amber', 'Not due': 'b-green', 'No due date': 'b-neutral' };
+const statusLine = (r: AgingRow) =>
+  r.status === 'Overdue' ? `Overdue ${r.maxOverdueDays} day${r.maxOverdueDays === 1 ? '' : 's'}` : r.status === 'Due soon' || r.status === 'Not due' ? (r.nextDue ? `Next due ${fmtDate(r.nextDue)}` : r.status) : 'No due date';
+
 export function ReceivablePayable({ which }: { which: 'receivable' | 'payable' }) {
   const { books, loading, error, reload } = useAccBooks();
   const [fy] = useFy();
   const [q, setQ] = useState('');
+  const [tab, setTab] = useState<DueTab>('all');
+  const [open, setOpen] = useState<Record<number, boolean>>({});
   const recv = which === 'receivable';
-  const all = useMemo(() => (books ? receivablePayable(books, fy, which) : []), [books, fy, which]);
-  const rows = all.filter((r) => matches(q, r.account.name, r.account.group));
+  const all = useMemo(() => (books ? receivableAging(books, receivablePayable(books, fy, which), which) : []), [books, fy, which]);
+  const inTab = (r: AgingRow) => tab === 'all' || (tab === 'overdue' ? r.status === 'Overdue' : tab === 'soon' ? r.status === 'Due soon' : r.status === 'Not due' || r.status === 'No due date');
+  const rows = all.filter((r) => inTab(r) && matches(q, r.account.name, r.account.group));
   const total = rows.reduce((s, r) => s + r.balance, 0);
-  const pg = usePaged(rows, `${q}${fy.startYear}`);
+  const overdueTotal = all.reduce((s, r) => s + r.overdue, 0);
+  const soonTotal = all.reduce((s, r) => s + r.dueSoon, 0);
+  const overdueAccounts = all.filter((r) => r.status === 'Overdue').length;
+  const pg = usePaged(rows, `${q}${tab}${fy.startYear}`);
   const title = recv ? 'Receivable' : 'Payable';
+  const cnt = (f: (r: AgingRow) => boolean) => all.filter(f).length;
   return (
     <>
       <PageHeader
         eyebrow="Accounting · Accounting Report"
         title={`${title} Report`}
-        subtitle={`${recv ? 'What every debtor / creditor account owes you' : 'What you owe every debtor / creditor account'} at the end of ${fyText(fy)}.`}
+        subtitle={`${recv ? 'What every debtor / creditor account owes you' : 'What you owe every debtor / creditor account'} at the end of ${fyText(fy)}, with the due date of each bill (bill date + credit days) and what is overdue today.`}
         actions={
           <>
             <FySelector earliest={books ? earliestDate(books) : null} />
             {backToReports}
-            <ListButtons doc={() => ({ filename: `${title} Report`, title: `${title} Report`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ name: r.account.name, group: r.account.group, amount: r.balance })), cols: [{ label: 'Account Name', key: 'name', width: 32 }, { label: 'Group Name', key: 'group', width: 22 }, { label: `${title} Amount (₹)`, key: 'amount', kind: 'money' }], totals: ['amount'] })} />
+            <ListButtons doc={() => ({ filename: `${title} Report`, title: `${title} Report`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ name: r.account.name, group: r.account.group, amount: r.balance, overdue: r.overdue, status: statusLine(r) })), cols: [{ label: 'Account Name', key: 'name', width: 32 }, { label: 'Group Name', key: 'group', width: 22 }, { label: `${title} Amount (₹)`, key: 'amount', kind: 'money' }, { label: 'Overdue (₹)', key: 'overdue', kind: 'money' }, { label: 'Due Status', key: 'status', width: 24 }], totals: ['amount', 'overdue'] })} />
           </>
         }
       />
       <BooksGate loading={loading && !books} error={error} reload={reload}>
         <div className="kpis compact">
-          <Kpi label={`Total ${title}`} value={inr(total, 0)} icon={IndianRupee} tone={recv ? 'green' : 'red'} hint={`${rows.length} outstanding accounts`} />
-          <Kpi label={recv ? 'Debtor Accounts' : 'Creditor Accounts'} value={rows.length} icon={Users} tone="blue" hint={fy.label} />
-          <Kpi label={`Avg. ${title}`} value={inr(rows.length ? total / rows.length : 0, 0)} icon={TrendingUp} tone="teal" hint={`Per ${recv ? 'debtor' : 'creditor'} account`} />
-          <Kpi label={recv ? 'Top Debtor' : 'Top Creditor'} value={rows[0] ? inr(rows[0].balance, 0) : '—'} icon={Target} tone="violet" hint={rows[0]?.account.name ?? 'None'} />
+          <Kpi label={`Total ${title}`} value={inr(all.reduce((s, r) => s + r.balance, 0), 0)} icon={IndianRupee} tone={recv ? 'green' : 'red'} hint={`${all.length} outstanding accounts`} />
+          <Kpi label="Overdue" value={inr(overdueTotal, 0)} icon={AlertTriangle} tone="red" hint={`${overdueAccounts} account${overdueAccounts === 1 ? '' : 's'} past the due date`} />
+          <Kpi label="Due in next 7 days" value={inr(soonTotal, 0)} icon={Clock} tone="amber" hint={`${cnt((r) => r.status === 'Due soon')} accounts`} />
+          <Kpi label={recv ? 'Top Debtor' : 'Top Creditor'} value={all[0] ? inr(all[0].balance, 0) : '—'} icon={Target} tone="violet" hint={all[0]?.account.name ?? 'None'} />
         </div>
         <div className="card">
+          <div className="card-head" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <Tabs
+              value={tab}
+              onChange={setTab}
+              items={[
+                { value: 'all' as DueTab, label: 'All', count: all.length },
+                { value: 'overdue' as DueTab, label: 'Overdue', count: overdueAccounts, tone: 'red' },
+                { value: 'soon' as DueTab, label: 'Due Soon', count: cnt((r) => r.status === 'Due soon'), tone: 'amber' },
+                { value: 'notdue' as DueTab, label: 'Not Due Yet', count: cnt((r) => r.status === 'Not due' || r.status === 'No due date') },
+              ]}
+            />
+          </div>
           <div className="card-head">
             <div className="table-search-row">
               <Search value={q} onChange={setQ} placeholder="Search account…" />
             </div>
-            <div className="right text-xs muted">{rows.length} accounts</div>
+            <div className="right text-xs muted">{rows.length} accounts · click a row to see its bills</div>
           </div>
           {rows.length === 0 ? (
-            <Empty icon={recv ? TrendingUp : TrendingDown} title={`Nothing ${recv ? 'receivable' : 'payable'}`} text={all.length ? 'No account matches your search.' : `No Sundry Debtor / Creditor account has a ${recv ? 'Debit' : 'Credit'} balance.`} />
+            <Empty icon={recv ? TrendingUp : TrendingDown} title={`Nothing ${recv ? 'receivable' : 'payable'}`} text={all.length ? 'No account matches your search or filter.' : `No Sundry Debtor / Creditor account has a ${recv ? 'Debit' : 'Credit'} balance.`} />
           ) : (
             <div className="table-wrap">
               <table className="tbl">
                 <thead>
                   <tr>
-                    <th>Sr.</th>
+                    <th style={{ width: 28 }} />
                     <th>Account Name</th>
                     <th>Group Name</th>
                     <th className="r">{title} Amount</th>
+                    <th className="r">Overdue</th>
+                    <th>Due Status</th>
+                    <th className="act" />
                   </tr>
                 </thead>
                 <tbody>
-                  {pg.rows.map((r, i) => (
-                    <tr key={r.account.id} className="row-click" onClick={() => go(av('ledger-view', { account: r.account.id }))}>
-                      <td className="muted">{i + 1}</td>
-                      <td className="strong">{r.account.name}</td>
-                      <td>{r.account.group}</td>
-                      <td className={`r num strong nowrap ${recv ? 'acct-in' : 'acct-out'}`}>{inr(r.balance)}</td>
-                    </tr>
+                  {pg.rows.map((r) => (
+                    <FragmentRow key={r.account.id} r={r} recv={recv} open={!!open[r.account.id]} toggle={() => setOpen((o) => ({ ...o, [r.account.id]: !o[r.account.id] }))} />
                   ))}
                   <tr className="total-row">
                     <td colSpan={3} className="strong">
                       Total
                     </td>
                     <td className="r num strong nowrap">{inr(total)}</td>
+                    <td className="r num strong nowrap acct-debit">{inr(rows.reduce((s, r) => s + r.overdue, 0))}</td>
+                    <td colSpan={2} />
                   </tr>
                 </tbody>
               </table>
@@ -252,6 +276,51 @@ export function ReceivablePayable({ which }: { which: 'receivable' | 'payable' }
           )}
         </div>
       </BooksGate>
+    </>
+  );
+}
+
+function FragmentRow({ r, recv, open, toggle }: { r: AgingRow; recv: boolean; open: boolean; toggle: () => void }) {
+  return (
+    <>
+      <tr className="row-click" onClick={toggle}>
+        <td className="muted">{open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</td>
+        <td className="strong">{r.account.name}</td>
+        <td className="nowrap">{r.account.group}</td>
+        <td className={`r num strong nowrap ${recv ? 'acct-debit' : 'acct-credit'}`}>{inr(r.balance)}</td>
+        <td className={`r num nowrap ${r.overdue > 0 ? 'acct-debit' : 'muted'}`}>{r.overdue > 0 ? inr(r.overdue) : '—'}</td>
+        <td className="nowrap"><span className={`badge ${STATUS_BADGE[r.status]}`}>{statusLine(r)}</span></td>
+        <td className="act" onClick={(e) => e.stopPropagation()}>
+          <button className="icon-btn" title="Ledger" onClick={() => go(av('ledger-view', { account: r.account.id }))}>
+            <ScrollText size={16} />
+          </button>
+        </td>
+      </tr>
+      {open && (
+        <tr>
+          <td />
+          <td colSpan={6} style={{ paddingTop: 0 }}>
+            <table className="tbl compact">
+              <thead>
+                <tr><th>Bill No.</th><th>Bill Date</th><th>Due Date</th><th className="r">Pending</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                {r.rows.map((b, i) => (
+                  <tr key={`${b.no}-${i}`}>
+                    <td className="mono">{b.no}</td>
+                    <td className="nowrap">{b.billDate ? fmtDate(b.billDate) : '—'}</td>
+                    <td className="nowrap">{b.due ? fmtDate(b.due) : '—'}</td>
+                    <td className="r num nowrap">{inr(b.pending)}</td>
+                    <td className="nowrap">
+                      {b.days == null ? <span className="muted">—</span> : <span className={`badge ${b.days < 0 ? 'b-red' : b.days <= 7 ? 'b-amber' : 'b-green'}`}>{dueText(b.days)}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </td>
+        </tr>
+      )}
     </>
   );
 }

@@ -54,6 +54,16 @@ export const GROUP_NATURE: Record<string, GroupNature> = {
   'Unsecured Loans': 'liability',
 };
 
+/** how a bank voucher was paid, and what the number beside it is called */
+export const TXN_TYPES: { value: string; numberLabel: string }[] = [
+  { value: 'Cheque', numberLabel: 'Cheque No.' },
+  { value: 'RTGS', numberLabel: 'RTGS UTR / Ref. No.' },
+  { value: 'NEFT', numberLabel: 'NEFT UTR / Ref. No.' },
+  { value: 'IMPS', numberLabel: 'IMPS Ref. No.' },
+  { value: 'UPI', numberLabel: 'UPI Ref. No.' },
+  { value: 'Demand Draft', numberLabel: 'D.D. No.' },
+  { value: 'Other', numberLabel: 'Reference No.' },
+];
 export const CASH_GROUPS = ['Cash-in-Hand'];
 export const BANK_GROUPS = ['Bank Accounts (Banks)', 'Bank OCC a/c'];
 export const BANK_CASH_GROUPS = [...BANK_GROUPS, ...CASH_GROUPS];
@@ -96,7 +106,7 @@ export interface Account {
 }
 
 /** The five "from account → to account" voucher types, kept in one table. */
-export type VoucherKind = 'cash_receipt' | 'cash_payment' | 'bank_receipt' | 'bank_payment' | 'contra';
+export type VoucherKind = 'cash_receipt' | 'cash_payment' | 'bank_receipt' | 'bank_payment' | 'contra' | 'credit_note' | 'debit_note';
 
 /** a note breakdown, e.g. { 500: 2, 100: 3 } */
 export type Denomination = Record<string, number>;
@@ -112,8 +122,11 @@ export interface Voucher {
   narration: string;
   refNo: string;
   billNo: string;
+  /** the number of the transaction: cheque no., UTR / reference of an RTGS / NEFT / IMPS, UPI reference … (column cheque_no) */
   chequeNo: string;
   chequeDate: string;
+  /** Cheque, RTGS, NEFT … (migration 115) */
+  txnType: string;
   drawnOn: string;
   denomination: Denomination | null;
   returnDenomination: Denomination | null;
@@ -156,6 +169,8 @@ export interface Bill {
   total: number;
   creditDays: number | null;
   dueDate: string;
+  /** a Sales Bill can be a 'Job Work' bill (migration 117); '' / 'Sales' = normal */
+  billType: string;
   createdBy: string;
   createdAt: string;
 }
@@ -205,11 +220,19 @@ export interface Books {
   journals: Journal[];
   bills: Bill[];
   exchanges: CashExchange[];
+  /** which bills each receipt / payment settles (migration 116) */
+  allocations: BillAllocation[];
+}
+
+export interface BillAllocation {
+  voucherId: number;
+  billId: number;
+  amount: number;
 }
 
 // ----------------------------------------------------------- voucher types ---
 /** Where every ledger line comes from — opens / edits / deletes the right voucher. */
-export type SourceType = 'sales_bill' | 'purchase_bill' | 'bank_receipt' | 'bank_payment' | 'cash_receipt' | 'cash_payment' | 'journal_voucher' | 'contra_entry';
+export type SourceType = 'sales_bill' | 'purchase_bill' | 'bank_receipt' | 'bank_payment' | 'cash_receipt' | 'cash_payment' | 'journal_voucher' | 'contra_entry' | 'credit_note' | 'debit_note';
 
 export const SOURCE_LABEL: Record<SourceType, string> = {
   sales_bill: 'Sales Bill',
@@ -220,6 +243,8 @@ export const SOURCE_LABEL: Record<SourceType, string> = {
   cash_payment: 'Cash Payment',
   journal_voucher: 'Journal Voucher',
   contra_entry: 'Contra Entry',
+  credit_note: 'Credit Note',
+  debit_note: 'Debit Note',
 };
 
 export const KIND_SOURCE: Record<VoucherKind, SourceType> = {
@@ -228,6 +253,8 @@ export const KIND_SOURCE: Record<VoucherKind, SourceType> = {
   bank_receipt: 'bank_receipt',
   bank_payment: 'bank_payment',
   contra: 'contra_entry',
+  credit_note: 'credit_note',
+  debit_note: 'debit_note',
 };
 
 /** The view (?view=…) of Account Vouchers that lists / edits each voucher type. */
@@ -240,6 +267,8 @@ export const SOURCE_VIEW: Record<SourceType, string> = {
   cash_payment: 'cash-payment',
   journal_voucher: 'journal-voucher',
   contra_entry: 'contra-entry',
+  credit_note: 'credit-note',
+  debit_note: 'debit-note',
 };
 
 /** acc_delete_entry's p_type for each source */
@@ -252,6 +281,8 @@ export const SOURCE_ENTRY: Record<SourceType, 'voucher' | 'journal' | 'bill'> = 
   cash_payment: 'voucher',
   journal_voucher: 'journal',
   contra_entry: 'voucher',
+  credit_note: 'voucher',
+  debit_note: 'voucher',
 };
 
 // ------------------------------------------------------------- approvals ---

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import { canSee } from '../auth/access';
 import { Field, Modal } from '../components/ui';
+import { SearchSelect } from '../components/SearchSelect';
 import { useStore } from '../store/StoreContext';
 import { ADD_NEW } from './AddItem';
 import { saveCustomer } from './service';
@@ -20,24 +21,23 @@ export function CustomerSelect({ value, onChange, placeholder = 'Select a custom
   const known = list.some((c) => c.name === value);
   return (
     <>
-      <select
-        value={value}
-        required={required}
-        onChange={(e) => {
-          if (e.target.value === ADD_NEW) return setAdding(true);
-          onChange(e.target.value, list.find((c) => c.name === e.target.value));
-        }}
-      >
-        <option value="">{placeholder}</option>
-        {value && !known && <option value={value}>{value}</option>}
-        {list.map((c) => (
-          <option key={c.id} value={c.name}>
-            {c.name}
-            {c.city ? ` — ${c.city}` : ''}
-          </option>
-        ))}
-        <option value={ADD_NEW}>+ Add new customer…</option>
-      </select>
+      <div style={{ position: 'relative' }}>
+        <SearchSelect
+          value={value}
+          placeholder={`${placeholder.replace(/…$/, '')} — type a name or code`}
+          ariaLabel="Customer"
+          options={[
+            ...(value && !known ? [{ value, label: value }] : []),
+            ...list.map((c) => ({ value: c.name, label: `${c.name}${c.city ? ` — ${c.city}` : ''}`, sub: c.code.trim() || undefined, search: c.code })),
+            { value: ADD_NEW, label: '+ Add new customer…' },
+          ]}
+          onChange={(v) => {
+            if (v === ADD_NEW) return setAdding(true);
+            onChange(v, list.find((c) => c.name === v));
+          }}
+        />
+        {required && <input tabIndex={-1} aria-hidden required value={value} onChange={() => {}} style={{ position: 'absolute', inset: 'auto 0 0 0', height: 1, opacity: 0, pointerEvents: 'none' }} />}
+      </div>
       {adding && (
         <QuickCustomerModal
           onClose={() => setAdding(false)}

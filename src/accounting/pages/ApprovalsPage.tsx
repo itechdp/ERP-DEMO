@@ -226,7 +226,7 @@ function ApproveModal({ draft, onClose, onDone }: { draft: Draft; onClose: () =>
     if (from === to) return toast({ kind: 'error', title: 'From and To account must be different' });
     setBusy(true);
     try {
-      const r = await saveVoucher(kind, null, { from, to, amount, date, narration, refNo: draft.refNo, billNo: '', chequeNo: cash ? '' : cheque, chequeDate: '', drawnOn: '', denomination: null, returnDenomination: null }, draft.id);
+      const r = await saveVoucher(kind, null, { from, to, amount, date, narration, refNo: draft.refNo, billNo: '', chequeNo: cash ? '' : cheque, txnType: '', drawnOn: '', denomination: null, returnDenomination: null }, draft.id);
       toast({ kind: 'success', title: `Approved — ${DRAFT_TYPE_LABEL[kind]} ${r.voucher_no} recorded` });
       onDone();
     } catch (e) {

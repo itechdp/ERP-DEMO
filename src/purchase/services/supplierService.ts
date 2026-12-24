@@ -15,8 +15,10 @@ export async function fetchSuppliers(): Promise<Supplier[]> {
 }
 
 export async function saveSupplier(supplier: Partial<Supplier>): Promise<number> {
+  const code = supplier.code?.trim().toUpperCase();
   const payload: Record<string, unknown> = {
-    code: supplier.code?.trim(),
+    // a blank code on a NEW supplier is numbered by the database (lowest free SUP-0001 …, migration 120); on an existing one it keeps its code
+    ...(code ? { code } : {}),
     name: supplier.name?.trim(),
     gstin: supplier.gstin?.trim() || null,
     pan: supplier.pan?.trim() || null,
@@ -40,11 +42,6 @@ export async function saveSupplier(supplier: Partial<Supplier>): Promise<number>
     return supplier.id;
   }
 
-  // If code is not provided, generate a fallback or let it be supplied
-  if (!payload.code) {
-    payload.code = 'SUP-' + Math.floor(1000 + Math.random() * 9000);
-  }
-
   const { data, error } = await supabase
     .from('suppliers')
     .insert([payload])
@@ -60,4 +57,10 @@ export async function deleteSupplier(id: number): Promise<string> {
   const { data, error } = await supabase.rpc('delete_supplier', { p_id: id });
   if (error) throw new Error(/delete_supplier|schema cache|does not exist/i.test(error.message) ? 'Deleting suppliers is not set up in the database yet. Run migration 95 (95_delete_customer_supplier.sql) in the Supabase SQL editor.' : dbMessage(error));
   return String(data ?? '');
+}
+
+/** The code the next new supplier would get (migration 120); '' when that is not set up yet. */
+export async function fetchNextSupplierCode(): Promise<string> {
+  const { data, error } = await supabase.rpc('next_supplier_code');
+  return error ? '' : String(data ?? '');
 }

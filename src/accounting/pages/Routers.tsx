@@ -1,7 +1,7 @@
 // The two accounting addresses with sub-pages: #/account-vouchers?view=… and #/accounting-report?view=…
 // (one sidebar entry each, like the reference; every sub-page follows its page's access level).
-import { ArrowLeftRight, ArrowUpFromLine, Banknote, BookOpen, Landmark, ScrollText, ShoppingBag, ShoppingCart, UserPlus, Wallet } from 'lucide-react';
-import { PageHeader } from '../../components/ui';
+import { ArrowLeft, ArrowLeftRight, FileMinus, FilePlus, ArrowRight, ArrowUpFromLine, Banknote, BookOpen, Landmark, ScrollText, ShoppingBag, ShoppingCart, UserPlus, Wallet } from 'lucide-react';
+import { PageHeader, go } from '../../components/ui';
 import { NoAccess } from '../../pages/NoAccess';
 import { useAccess } from '../../auth/access';
 import { earliestDate } from '../engine';
@@ -30,6 +30,8 @@ const SECTIONS: { label: string; cards: HubCardDef[] }[] = [
       { title: 'Bank Payment', description: 'Make payments from the bank for expenses and other payments.', icon: ArrowUpFromLine, tone: 'red', to: av('bank-payment') },
       { title: 'Cash Receipt', description: 'Record cash received from customers or other sources, with the notes received.', icon: Wallet, tone: 'amber', to: av('cash-receipt') },
       { title: 'Cash Payment', description: 'Handle cash payments for expenses and other payments, with the notes paid out.', icon: Banknote, tone: 'violet', to: av('cash-payment') },
+      { title: 'Credit Note', description: 'Credit a customer for returned goods or a discount — lowers what they owe, optionally against a sales bill.', icon: FileMinus, tone: 'green', to: av('credit-note') },
+      { title: 'Debit Note', description: 'Debit a supplier for goods sent back — lowers what you owe, optionally against a purchase bill.', icon: FilePlus, tone: 'red', to: av('debit-note') },
     ],
   },
   {
@@ -40,6 +42,38 @@ const SECTIONS: { label: string; cards: HubCardDef[] }[] = [
     ],
   },
 ];
+
+/** the cards in the order of the hub: Account → Ledger → Sales Bill → Purchase Bill → Bank Receipt … */
+const ORDER = SECTIONS.flatMap((s) => s.cards.map((c) => ({ view: new URLSearchParams(c.to.split('?')[1] ?? '').get('view') ?? '', card: c })));
+
+/** "Next: Ledger →" above a list page — moves on to the next card of the hub */
+function NextBar({ view, children }: { view: string; children: React.ReactNode }) {
+  const i = ORDER.findIndex((x) => x.view === view);
+  const next = i >= 0 ? ORDER[i + 1] : undefined;
+  const prev = i > 0 ? ORDER[i - 1] : undefined;
+  if (i < 0) return <>{children}</>;
+  return (
+    <>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
+        {prev ? (
+          <button type="button" className="btn btn-sm" onClick={() => go(prev.card.to)} title={`Go to ${prev.card.title}`}>
+            <ArrowLeft size={14} /> Back: {prev.card.title}
+          </button>
+        ) : (
+          <button type="button" className="btn btn-sm" onClick={() => go(av())} title="Back to Account Vouchers">
+            <ArrowLeft size={14} /> Back: Account Vouchers
+          </button>
+        )}
+        {next ? (
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => go(next.card.to)} title={`Go to ${next.card.title}`}>
+            Next: {next.card.title} <ArrowRight size={14} />
+          </button>
+        ) : <span />}
+      </div>
+      {children}
+    </>
+  );
+}
 
 function VouchersHub() {
   const { books } = useAccBooks();
@@ -74,22 +108,22 @@ export function AccountVouchersRouter({ query }: { query: URLSearchParams }) {
   if (query.has('draft') && !canWrite('voucher_approvals')) return <NoAccess />;
 
   const kind = VIEW_KIND[view];
-  if (kind) return isForm ? <VoucherForm kind={kind} query={query} /> : <VoucherList kind={kind} />;
+  if (kind) return isForm ? <VoucherForm kind={kind} query={query} /> : <NextBar view={view}><VoucherList kind={kind} /></NextBar>;
   switch (view) {
     case 'journal-voucher':
-      return isForm ? <JournalForm query={query} /> : <JournalList />;
+      return isForm ? <JournalForm query={query} /> : <NextBar view={view}><JournalList /></NextBar>;
     case 'sales-bill':
-      return isForm ? <BillForm kind="sales" query={query} /> : <BillList kind="sales" />;
+      return isForm ? <BillForm kind="sales" query={query} /> : <NextBar view={view}><BillList kind="sales" /></NextBar>;
     case 'purchase-bill':
-      return isForm ? <BillForm kind="purchase" query={query} /> : <BillList kind="purchase" />;
+      return isForm ? <BillForm kind="purchase" query={query} /> : <NextBar view={view}><BillList kind="purchase" /></NextBar>;
     case 'accounts':
-      return <AccountsList />;
+      return <NextBar view={view}><AccountsList /></NextBar>;
     case 'account':
       return <AccountForm query={query} />;
     case 'items':
       return <ItemsPage />;
     case 'ledger':
-      return <LedgerList />;
+      return <NextBar view={view}><LedgerList /></NextBar>;
     case 'ledger-view':
       return <LedgerView query={query} />;
     default:

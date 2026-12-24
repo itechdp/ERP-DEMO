@@ -6,6 +6,8 @@ import { ChevronDown, X } from 'lucide-react';
 export interface SearchOption {
   value: string;
   label: string;
+  /** extra text the search also looks in (e.g. a customer code) but that is not shown */
+  search?: string;
   /** small grey text on the right (e.g. "3 items") */
   sub?: string;
   /** a heading shown above the first option of each group (options come already sorted by group) */
@@ -51,7 +53,7 @@ export function SearchSelect({
   const needle = typing ? q.trim().toLowerCase() : '';
   // every word typed must be in the name (any order): "cap eng" finds CAPITAL ENGINEERING
   const words = needle.split(/\s+/).filter(Boolean);
-  const shown = options.filter((o) => words.every((w) => o.label.toLowerCase().includes(w)));
+  const shown = options.filter((o) => words.every((w) => `${o.label} ${o.search ?? ''} ${o.sub ?? ''}`.toLowerCase().includes(w)));
   const rows: SearchOption[] = [...(emptyLabel && !needle ? [{ value: '', label: emptyLabel }] : []), ...shown];
   const current = options.find((o) => o.value === value);
 

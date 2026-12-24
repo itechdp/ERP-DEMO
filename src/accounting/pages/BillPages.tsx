@@ -7,12 +7,12 @@ import { fmtDate, matches } from '../../components/format';
 import { usePaged } from '../../components/Pager';
 import { DocButtons, ListButtons } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
-import { billTotals, earliestDate, inr, lineExclTax, lineInclTax, lineTax, num, rateFromInclTax } from '../engine';
+import { billPaidMap, billSettle, billTotals, earliestDate, inr, lineExclTax, lineInclTax, lineTax, num, rateFromInclTax } from '../engine';
 import { addDays, dateOf, defaultVoucherDate, inFy, useFy } from '../fy';
 import { ACC_FORMS, billSpec } from '../print';
 import { deleteEntry, deleteItem, fetchBillItems, fetchDraft, saveBill, saveDraftEdits, saveItem, useItems } from '../service';
 import type { Bill, BillKind, Draft, Item } from '../types';
-import { AccountPicker, BooksGate, FyDateHint, FySelector, av, goBack, useAccBooks } from '../components';
+import { AccountPicker, nextAccNo, BooksGate, FyDateHint, FySelector, av, goBack, useAccBooks } from '../components';
 
 const CFG: Record<BillKind, { title: string; view: string; party: string; icon: typeof ShoppingCart; rateOf: (i: Item) => number }> = {
   sales: { title: 'Sales Bill', view: 'sales-bill', party: 'Customer Name', icon: ShoppingCart, rateOf: (i) => i.sellRate },
@@ -41,6 +41,7 @@ export function BillList({ kind }: { kind: BillKind }) {
         .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id),
     [books, kind, fy, q, names],
   );
+  const paidMap = useMemo(() => (books ? billPaidMap(books) : new Map<number, number>()), [books]);
   const pg = usePaged(rows, `${kind}${q}${fy.startYear}`);
   const total = rows.reduce((s, r) => s + r.total, 0);
   const printOf = async (b: Bill, u: string) => billSpec(b, await fetchBillItems(b.id), books?.accounts.find((a) => a.id === b.account), u);
@@ -58,7 +59,7 @@ export function BillList({ kind }: { kind: BillKind }) {
             <button className="btn btn-subtle" onClick={() => go(av('items'))}>
               <Package size={15} /> Bill Items
             </button>
-            <ListButtons doc={() => ({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ no: r.no, date: r.date, party: partyOf(r, names), mode: r.mode, taxable: r.taxable, tax: r.tax, discount: r.discount, total: r.total })), cols: [{ label: 'Bill No.', key: 'no' }, { label: 'Bill Date', key: 'date', kind: 'date' }, { label: cfg.party, key: 'party', width: 28 }, { label: 'Mode', key: 'mode' }, { label: 'Taxable (₹)', key: 'taxable', kind: 'money' }, { label: 'Tax (₹)', key: 'tax', kind: 'money' }, { label: 'Discount (₹)', key: 'discount', kind: 'money' }, { label: 'Amount (₹)', key: 'total', kind: 'money' }], totals: ['taxable', 'tax', 'discount', 'total'] })} />
+            <ListButtons doc={() => ({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => { const st = billSettle(r, paidMap); return { no: r.no, type: kind === 'sales' ? (r.billType === 'Job Work' ? 'Job Work Bill' : 'Sales Bill') : 'Purchase Bill', date: r.date, party: partyOf(r, names), mode: r.mode, taxable: r.taxable, tax: r.tax, discount: r.discount, total: r.total, paid: st.paid, pending: st.pending, status: st.status, due: r.dueDate }; }), cols: [{ label: 'Bill No.', key: 'no' }, { label: 'Bill Type', key: 'type', width: 14 }, { label: 'Bill Date', key: 'date', kind: 'date' }, { label: cfg.party, key: 'party', width: 28 }, { label: 'Mode', key: 'mode' }, { label: 'Taxable (₹)', key: 'taxable', kind: 'money' }, { label: 'Tax (₹)', key: 'tax', kind: 'money' }, { label: 'Discount (₹)', key: 'discount', kind: 'money' }, { label: 'Amount (₹)', key: 'total', kind: 'money' }, { label: kind === 'sales' ? 'Received (₹)' : 'Paid (₹)', key: 'paid', kind: 'money' }, { label: 'Pending (₹)', key: 'pending', kind: 'money' }, { label: 'Status', key: 'status' }, { label: 'Due Date', key: 'due', kind: 'date' }], totals: ['taxable', 'tax', 'discount', 'total', 'paid', 'pending'] })} />
             {write && (
               <button className="btn btn-primary" onClick={() => go(av(cfg.view, { new: 1 }))}>
                 <Plus size={15} /> Add {cfg.title}
@@ -92,19 +93,34 @@ export function BillList({ kind }: { kind: BillKind }) {
                     <th>{cfg.party}</th>
                     <th>Mode</th>
                     <th className="r">Amount</th>
+                    <th className="r">{kind === 'sales' ? 'Received' : 'Paid'}</th>
+                    <th className="r">Pending</th>
+                    <th>Status</th>
                     <th className="act">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {pg.rows.map((r) => (
                     <tr key={r.id} className="row-click" onClick={() => go(av(cfg.view, { id: r.id, mode: 'view' }))}>
-                      <td className={`acct-no ${kind === 'sales' ? 'in' : 'out'}`}>{r.no}</td>
+                      <td className={`acct-no ${kind === 'sales' ? 'in' : 'out'}`}>{r.no}{r.billType === 'Job Work' && <span className="badge b-violet" style={{ marginLeft: 8 }}>Job Work</span>}</td>
                       <td className="nowrap">{fmtDate(r.date)}</td>
                       <td>{partyOf(r, names)}</td>
                       <td>
                         <span className={`badge ${r.mode === 'Debit' ? 'b-blue' : 'b-neutral'}`}>{r.mode}</span>
                       </td>
                       <td className="r num strong nowrap">{inr(r.total)}</td>
+                      {(() => {
+                        const st = billSettle(r, paidMap);
+                        return st.status === 'Cash' ? (
+                          <><td className="r muted">—</td><td className="r muted">—</td><td><span className="badge b-neutral">Cash</span></td></>
+                        ) : (
+                          <>
+                            <td className="r num nowrap">{inr(st.paid)}</td>
+                            <td className="r num nowrap">{inr(st.pending)}</td>
+                            <td><span className={`badge ${st.status === 'Paid' ? 'b-green' : st.status === 'Part Paid' ? 'b-amber' : 'b-red'}`}>{st.status}</span></td>
+                          </>
+                        );
+                      })()}
                       <td className="act" onClick={(e) => e.stopPropagation()}>
                         <div className="icon-actions">
                           <button className="icon-btn" title="View" onClick={() => go(av(cfg.view, { id: r.id, mode: 'view' }))}>
@@ -158,17 +174,18 @@ export function BillList({ kind }: { kind: BillKind }) {
 }
 
 // ------------------------------------------------------------------ form ---
-type Row = { key: string; itemId: number | null; itemName: string; hsnCode: string; qty: string; rate: string; gstType: 'CGST/SGST' | 'IGST'; taxRate: string };
+type Row = { key: string; pick?: string; itemId: number | null; itemName: string; hsnCode: string; qty: string; rate: string; gstType: 'CGST/SGST' | 'IGST'; taxRate: string };
 let seq = 0;
 const emptyRow = (): Row => ({ key: `r${++seq}`, itemId: null, itemName: '', hsnCode: '', qty: '1', rate: '', gstType: 'CGST/SGST', taxRate: '0' });
 const DEFAULT_CREDIT_DAYS = 7;
+const PRESET_DAYS = ['0', '7', '15', '30', '45', '60', '90'];
 
 export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchParams }) {
   const cfg = CFG[kind];
   const { books, loading, error, reload } = useAccBooks();
   const { items: itemList } = useItems();
   const { canWrite } = useAccess();
-  const { toast } = useStore();
+  const { toast, state } = useStore();
   const [fy] = useFy();
   const id = Number(query.get('id')) || null;
   const draftId = Number(query.get('draft')) || null;
@@ -180,6 +197,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
   const record = id ? books?.bills.find((b) => b.id === id && b.kind === kind) : undefined;
 
   const [payMode, setPayMode] = useState<'Cash' | 'Debit'>('Debit');
+  const [billType, setBillType] = useState<'Sales' | 'Job Work'>('Sales');
   const [account, setAccount] = useState<number | null>(null);
   const [date, setDate] = useState(defaultVoucherDate(fy));
   const [refNo, setRefNo] = useState('');
@@ -198,6 +216,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
       .then((its) => {
         if (!alive) return;
         setPayMode(record.mode);
+        setBillType(record.billType === 'Job Work' ? 'Job Work' : 'Sales');
         setAccount(record.account);
         setDate(record.date);
         setRefNo(record.refNo);
@@ -249,10 +268,15 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
     const a = accounts.find((x) => x.id === v);
     if (a && a.creditDays != null && mode === 'new') setCreditDays(String(a.creditDays));
   };
-  const pickItem = (key: string, itemId: string) => {
-    const it = itemList.find((i) => i.id === Number(itemId));
-    if (!it) return setRow(key, { itemId: null });
-    setRow(key, { itemId: it.id, itemName: it.name, hsnCode: it.hsnCode, rate: String(cfg.rateOf(it)), taxRate: String(it.taxRate) });
+  const pickItem = (key: string, v: string) => {
+    if (v.startsWith('p:')) {
+      const p = state.products.find((x) => x.id === v.slice(2));
+      if (!p) return setRow(key, { itemId: null, pick: '' });
+      return setRow(key, { itemId: null, pick: v, itemName: p.name, hsnCode: '', rate: p.salesRate ? String(p.salesRate) : '', taxRate: '0' });
+    }
+    const it = itemList.find((i) => i.id === Number(v.slice(2)));
+    if (!it) return setRow(key, { itemId: null, pick: '' });
+    setRow(key, { itemId: it.id, pick: v, itemName: it.name, hsnCode: it.hsnCode, rate: String(cfg.rateOf(it)), taxRate: String(it.taxRate) });
   };
   const setIncl = (r: Row, v: string) => {
     setInclDraft((d) => ({ ...d, [r.key]: v }));
@@ -260,7 +284,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
     if (rate != null) setRow(r.key, { rate }, true);
   };
 
-  const payload = () => ({ mode: payMode, account: payMode === 'Debit' ? account : null, date, refNo, discount, creditDays: payMode === 'Debit' ? creditDays : '', items: rows.filter((r) => r.itemName.trim()).map((r) => ({ itemId: r.itemId, itemName: r.itemName.trim(), hsnCode: r.hsnCode, qty: r.qty, rate: r.rate, gstType: r.gstType, taxRate: r.taxRate })) });
+  const payload = () => ({ billType, mode: payMode, account: payMode === 'Debit' ? account : null, date, refNo, discount, creditDays: payMode === 'Debit' ? creditDays : '', items: rows.filter((r) => r.itemName.trim()).map((r) => ({ itemId: r.itemId, itemName: r.itemName.trim(), hsnCode: r.hsnCode, qty: r.qty, rate: r.rate, gstType: r.gstType, taxRate: r.taxRate })) });
 
   const save = async () => {
     if (payMode === 'Debit' && !account) return toast({ kind: 'error', title: 'Please select an account for a Debit bill' });
@@ -319,12 +343,23 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
               <fieldset disabled={isView} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
                 <div className="acct-stack">
                   <div className="form-grid three">
+                    {kind === 'sales' && (
+                      <Field label="Bill Type" required>
+                        <div className="seg" role="tablist" aria-label="Bill type">
+                          {(['Sales', 'Job Work'] as const).map((v) => (
+                            <button key={v} type="button" role="tab" aria-selected={billType === v} className={billType === v ? 'on' : ''} onClick={() => setBillType(v)}>
+                              {v === 'Sales' ? 'Sales Bill' : 'Job Work Bill'}
+                            </button>
+                          ))}
+                        </div>
+                      </Field>
+                    )}
                     <Field label="Payment Mode" required hint={payMode === 'Cash' ? 'A Cash bill is recorded and printed but does not post to any ledger account.' : undefined}>
-                      <div className="acct-radio">
+                      <div className="seg" role="tablist" aria-label="Payment mode">
                         {(['Debit', 'Cash'] as const).map((v) => (
-                          <label key={v}>
-                            <input type="radio" name="bill-mode" checked={payMode === v} onChange={() => setPayMode(v)} /> {v}
-                          </label>
+                          <button key={v} type="button" role="tab" aria-selected={payMode === v} className={payMode === v ? 'on' : ''} onClick={() => setPayMode(v)}>
+                            {v}
+                          </button>
                         ))}
                       </div>
                     </Field>
@@ -333,19 +368,25 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                       <FyDateHint date={date} />
                     </Field>
                     <Field label="Bill Number (Auto)">
-                      <div className="acct-auto">{record ? record.no : 'Auto-generated on save'}</div>
+                      <div className="acct-auto" title="Given when you save"><b className="mono">{record ? record.no : nextAccNo((books?.bills ?? []).map((b) => b.no), kind === 'sales' ? 'SB-' : 'PB-', date)}</b></div>
                     </Field>
                     {payMode === 'Debit' && (
                       <Field label={kind === 'sales' ? 'Select Customer Account' : 'Select Supplier Account'} required hint={accountObj ? [accountObj.gstinNo && `GSTIN ${accountObj.gstinNo}`, [accountObj.city, accountObj.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || undefined : undefined}>
                         <AccountPicker accounts={accounts} value={account} onChange={pickAccount} disabled={isView} />
                       </Field>
                     )}
-                    <Field label="Ref / Registration No.">
-                      <input className="input" placeholder="e.g. vehicle / reference no." value={refNo} onChange={(e) => setRefNo(e.target.value.toUpperCase())} />
-                    </Field>
                     {payMode === 'Debit' && (
-                      <Field label="Credit Days" hint={due ? `Due on ${fmtDate(due)}` : undefined}>
-                        <input className="input" type="number" min={0} step={1} value={creditDays} onChange={(e) => setCreditDays(e.target.value)} />
+                      <Field label={kind === 'sales' ? 'Payment to be received after' : 'Payment to be made after'} hint={due ? `Due on ${fmtDate(due)}` : undefined}>
+                        <select
+                          value={PRESET_DAYS.includes(creditDays.trim()) ? creditDays.trim() : 'custom'}
+                          onChange={(e) => setCreditDays(e.target.value === 'custom' ? (PRESET_DAYS.includes(creditDays.trim()) ? '' : creditDays) : e.target.value)}
+                        >
+                          {PRESET_DAYS.map((d) => <option key={d} value={d}>{d === '0' ? 'Immediately (same day)' : `${d} days`}</option>)}
+                          <option value="custom">Other (enter days)…</option>
+                        </select>
+                        {!PRESET_DAYS.includes(creditDays.trim()) && (
+                          <input className="input" style={{ marginTop: 6 }} type="number" min={0} step={1} placeholder="Number of days" value={creditDays} onChange={(e) => setCreditDays(e.target.value)} />
+                        )}
                       </Field>
                     )}
                   </div>
@@ -380,17 +421,20 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                             <tr key={r.key}>
                               <td>
                                 <div style={{ display: 'grid', gap: 6 }}>
-                                  {activeItems.length > 0 && (
-                                    <select value={r.itemId ?? ''} onChange={(e) => pickItem(r.key, e.target.value)} aria-label="Pick from Bill Items">
-                                      <option value="">Pick an item…</option>
-                                      {activeItems.map((i) => (
-                                        <option key={i.id} value={i.id}>
-                                          {i.name}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  )}
-                                  <input placeholder="Item name" value={r.itemName} onChange={(e) => setRow(r.key, { itemName: e.target.value, itemId: null })} aria-label="Item name" />
+                                  <select value={r.pick ?? (r.itemId ? `i:${r.itemId}` : '')} onChange={(e) => pickItem(r.key, e.target.value)} aria-label="Pick an item">
+                                    <option value="">Pick an item…</option>
+                                    {activeItems.length > 0 && (
+                                      <optgroup label="Bill Items">
+                                        {activeItems.map((i) => <option key={`i${i.id}`} value={`i:${i.id}`}>{i.name}</option>)}
+                                      </optgroup>
+                                    )}
+                                    {state.products.length > 0 && (
+                                      <optgroup label="Products (from the ERP)">
+                                        {state.products.map((p) => <option key={`p${p.id}`} value={`p:${p.id}`}>{p.name}{p.code ? ` — ${p.code}` : ''}</option>)}
+                                      </optgroup>
+                                    )}
+                                  </select>
+                                  <input value={r.itemName} onChange={(e) => setRow(r.key, { itemName: e.target.value, itemId: null, pick: '' })} aria-label="Item name" placeholder="Item name (or type a new one)" />
                                 </div>
                               </td>
                               <td>
@@ -434,7 +478,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                         </tbody>
                       </table>
                     </div>
-                    {activeItems.length === 0 && !isView && <div className="text-xs muted" style={{ marginTop: 8 }}>No Bill Items yet — type the item name, or add items with the Bill Items button on the {cfg.title} list.</div>}
+                    {activeItems.length === 0 && state.products.length === 0 && !isView && <div className="text-xs muted" style={{ marginTop: 8 }}>No items to pick yet — type the item name, or add items with the Bill Items button on the {cfg.title} list.</div>}
                   </div>
 
                   <div className="acct-totals">

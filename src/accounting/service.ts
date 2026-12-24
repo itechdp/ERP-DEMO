@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------------------
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { dbMessage, supabase } from '../db/client';
-import type { Account, AccountMap, Bill, BillItem, BillKind, Books, CashExchange, Denomination, Draft, DraftItem, Item, Journal, MapKind, Voucher, VoucherKind } from './types';
+import type { Account, AccountMap, Bill, BillAllocation, BillItem, BillKind, Books, CashExchange, Denomination, Draft, DraftItem, Item, Journal, MapKind, Voucher, VoucherKind } from './types';
 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v == null ? '' : String(v));
@@ -33,13 +33,13 @@ export const toAccount = (r: Row): Account => ({
 });
 const toVoucher = (r: Row): Voucher => ({
   id: n(r.id), kind: s(r.kind) as VoucherKind, no: s(r.voucher_no), date: s(r.voucher_date), from: n(r.from_account_id), to: n(r.to_account_id), amount: n(r.amount),
-  narration: s(r.narration), refNo: s(r.ref_no), billNo: s(r.bill_no), chequeNo: s(r.cheque_no), chequeDate: s(r.cheque_date), drawnOn: s(r.drawn_on),
+  narration: s(r.narration), refNo: s(r.ref_no), billNo: s(r.bill_no), chequeNo: s(r.cheque_no), chequeDate: s(r.cheque_date), txnType: s(r.txn_type), drawnOn: s(r.drawn_on),
   denomination: denom(r.denomination), returnDenomination: denom(r.return_denomination), changeAmount: nOrNull(r.change_amount), createdBy: s(r.created_by), createdAt: s(r.created_at),
 });
 const toBill = (r: Row): Bill => ({
   id: n(r.id), kind: s(r.kind) as BillKind, no: s(r.bill_no), date: s(r.bill_date), mode: s(r.payment_mode) as Bill['mode'], account: nOrNull(r.account_id), partyName: s(r.party_name),
   refNo: s(r.ref_no), taxable: n(r.taxable_amount), tax: n(r.tax_amount), discount: n(r.discount_amount), total: n(r.total_amount), creditDays: nOrNull(r.credit_days),
-  dueDate: s(r.due_date), createdBy: s(r.created_by), createdAt: s(r.created_at),
+  dueDate: s(r.due_date), billType: s(r.bill_type), createdBy: s(r.created_by), createdAt: s(r.created_at),
 });
 const toExchange = (r: Row): CashExchange => ({
   id: n(r.id), no: s(r.voucher_no), date: s(r.exchange_date), cashAccount: n(r.cash_account_id), amount: n(r.amount), given: denom(r.given_denomination),
@@ -58,15 +58,18 @@ const toDraft = (r: Row): Draft => ({
 
 // --------------------------------------------------------------- books ---
 export async function fetchBooks(): Promise<Books> {
-  const [acc, vou, jv, jl, bills, ex] = await Promise.all([
+  const [acc, vou, jv, jl, bills, ex, al] = await Promise.all([
     supabase.from('acc_accounts').select('*').order('name'),
     supabase.from('acc_vouchers').select('*').order('voucher_date').order('id'),
     supabase.from('acc_journals').select('*').order('voucher_date').order('id'),
     supabase.from('acc_journal_lines').select('journal_id, account_id, amount, line_order').order('journal_id').order('line_order'),
     supabase.from('acc_bills').select('*').order('bill_date').order('id'),
     supabase.from('acc_cash_exchanges').select('*').order('exchange_date').order('id'),
+    supabase.from('acc_voucher_bills').select('voucher_id, bill_id, amount'),
   ]);
   for (const r of [acc, vou, jv, jl, bills, ex]) fail(r.error);
+  // migration 116 not run yet → no settlements (everything else keeps working)
+  const allocations: BillAllocation[] = al.error ? [] : ((al.data ?? []) as Row[]).map((r) => ({ voucherId: n(r.voucher_id), billId: n(r.bill_id), amount: n(r.amount) }));
   const lines = new Map<number, { account: number; amount: number }[]>();
   for (const l of (jl.data ?? []) as Row[]) {
     const id = n(l.journal_id);
@@ -84,6 +87,7 @@ export async function fetchBooks(): Promise<Books> {
     ),
     bills: ((bills.data ?? []) as Row[]).map(toBill),
     exchanges: ((ex.data ?? []) as Row[]).map(toExchange),
+    allocations,
   };
 }
 
@@ -189,10 +193,12 @@ export interface VoucherInput {
   refNo: string;
   billNo: string;
   chequeNo: string;
-  chequeDate: string;
+  txnType: string;
   drawnOn: string;
   denomination: Denomination | null;
   returnDenomination: Denomination | null;
+  /** bills this receipt / payment settles; leave out to keep the saved split */
+  allocations?: { billId: number; amount: number }[];
 }
 export const saveVoucher = (kind: VoucherKind, id: number | null, v: VoucherInput, draftId?: number | null) =>
   changed(
@@ -201,7 +207,8 @@ export const saveVoucher = (kind: VoucherKind, id: number | null, v: VoucherInpu
       p_id: id,
       p: {
         from_account_id: v.from, to_account_id: v.to, amount: v.amount, voucher_date: v.date || null, narration: v.narration, ref_no: v.refNo, bill_no: v.billNo,
-        cheque_no: v.chequeNo, cheque_date: v.chequeDate || null, drawn_on: v.drawnOn, denomination: v.denomination, return_denomination: v.returnDenomination,
+        cheque_no: v.chequeNo, txn_type: v.txnType, drawn_on: v.drawnOn, denomination: v.denomination, return_denomination: v.returnDenomination,
+        ...(v.allocations ? { allocations: v.allocations.map((a) => ({ bill_id: a.billId, amount: a.amount })) } : {}),
       },
       p_draft_id: draftId ?? null,
     }),
@@ -234,6 +241,7 @@ export interface BillInput {
   refNo: string;
   discount: string;
   creditDays: string;
+  billType?: 'Sales' | 'Job Work';
   items: { itemId: number | null; itemName: string; hsnCode: string; qty: string; rate: string; gstType: 'CGST/SGST' | 'IGST'; taxRate: string }[];
 }
 export const saveBill = (kind: BillKind, id: number | null, b: BillInput, draftId?: number | null) =>
@@ -242,7 +250,7 @@ export const saveBill = (kind: BillKind, id: number | null, b: BillInput, draftI
       p_kind: kind,
       p_id: id,
       p: {
-        payment_mode: b.mode, account_id: b.account, bill_date: b.date || null, ref_no: b.refNo, discount: b.discount, credit_days: b.creditDays,
+        payment_mode: b.mode, account_id: b.account, bill_date: b.date || null, ref_no: b.refNo, discount: b.discount, credit_days: b.creditDays, bill_type: b.billType ?? 'Sales',
         items: b.items.map((i) => ({ item_id: i.itemId, item_name: i.itemName, hsn_code: i.hsnCode, qty: i.qty, rate: i.rate, gst_type: i.gstType, tax_rate: i.taxRate })),
       },
       p_draft_id: draftId ?? null,
@@ -359,8 +367,8 @@ export async function fetchDraftsSince(): Promise<string> {
 export const setDraftsSince = (date: string | null) => rpc<void>('acc_set_drafts_since', { p_date: date || null });
 
 /** ERP suppliers with their details (an account can be linked to one) */
-export async function fetchSuppliers(): Promise<{ id: number; name: string; gstin: string; pan: string; state: string; phone: string; address: string }[]> {
-  const { data, error } = await supabase.from('suppliers').select('id, name, gstin, pan, state, phone, address').order('name');
+export async function fetchSuppliers(): Promise<{ id: number; code: string; name: string; gstin: string; pan: string; state: string; phone: string; address: string }[]> {
+  const { data, error } = await supabase.from('suppliers').select('id, code, name, gstin, pan, state, phone, address').order('name');
   if (error) return [];
-  return ((data ?? []) as Row[]).map((r) => ({ id: n(r.id), name: s(r.name), gstin: s(r.gstin), pan: s(r.pan), state: s(r.state), phone: s(r.phone), address: s(r.address) }));
+  return ((data ?? []) as Row[]).map((r) => ({ id: n(r.id), code: s(r.code), name: s(r.name), gstin: s(r.gstin), pan: s(r.pan), state: s(r.state), phone: s(r.phone), address: s(r.address) }));
 }

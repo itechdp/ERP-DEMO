@@ -8,13 +8,15 @@ import { usePaged } from '../../components/Pager';
 import { DocButtons, ListButtons } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
 import { computeBalances, earliestDate, inr, ledgerEntries, ledgerStatement, narrationsByAccount, type LedgerEntry } from '../engine';
-import { customDateRange, openingCutoff, useFy, type FyRange } from '../fy';
+import { customDateRange, dateOf, inFy, openingCutoff, useFy, type FyRange } from '../fy';
 import { ACC_FORMS, ledgerSpec } from '../print';
 import { deleteEntry } from '../service';
-import { BANK_GROUPS, CASH_GROUPS, SOURCE_ENTRY, SOURCE_LABEL, SOURCE_VIEW } from '../types';
+import { BANK_GROUPS, CASH_GROUPS, type Account, SOURCE_ENTRY, SOURCE_LABEL, SOURCE_VIEW } from '../types';
 import { BooksGate, DrCr, FySelector, av, here, useAccBooks } from '../components';
 
-type Tab = 'all' | 'bank' | 'cash';
+type Tab = 'all' | 'sales' | 'purchase' | 'bank' | 'cash';
+const isSales = (a: Account) => a.customerId != null || a.group === 'Sundry Debtors';
+const isPurchase = (a: Account) => a.supplierId != null || a.group === 'Sundry Creditors';
 
 /** the FY, or a custom from–to range when both dates are filled in */
 function useRange() {
@@ -50,10 +52,25 @@ export function LedgerList() {
   const accounts = books?.accounts ?? [];
   const { opening, closing } = useMemo(() => (books ? { opening: computeBalances(books, openingCutoff(range)), closing: computeBalances(books, range) } : { opening: {}, closing: {} }), [books, range]);
   const texts = useMemo(() => (books ? narrationsByAccount(books) : {}), [books]);
+  // Sales / Purchase tabs: what was billed to / by each party in the period, and what was received / paid
+  const trade = useMemo(() => {
+    const m: Record<number, { billed: number; settled: number }> = {};
+    if (!books) return m;
+    const get = (id: number) => (m[id] ??= { billed: 0, settled: 0 });
+    const kind = tab === 'sales' ? 'sales' : 'purchase';
+    for (const b of books.bills) if (b.kind === kind && b.mode === 'Debit' && b.account != null && inFy(dateOf(b.date, b.createdAt), range)) get(b.account).billed += b.total;
+    for (const v of books.vouchers) {
+      if (!inFy(v.date, range)) continue;
+      if (kind === 'sales' && (v.kind === 'cash_receipt' || v.kind === 'bank_receipt' || v.kind === 'credit_note')) get(v.from).settled += v.amount;
+      if (kind === 'purchase' && (v.kind === 'cash_payment' || v.kind === 'bank_payment' || v.kind === 'debit_note')) get(v.to).settled += v.amount;
+    }
+    return m;
+  }, [books, tab, range]);
+  const trading = tab === 'sales' || tab === 'purchase';
   const rows = useMemo(
     () =>
       accounts
-        .filter((a) => tab === 'all' || (tab === 'bank' ? BANK_GROUPS.includes(a.group) : CASH_GROUPS.includes(a.group)))
+        .filter((a) => tab === 'all' || (tab === 'sales' ? isSales(a) : tab === 'purchase' ? isPurchase(a) : tab === 'bank' ? BANK_GROUPS.includes(a.group) : CASH_GROUPS.includes(a.group)))
         .filter((a) => matches(q, a.name, a.group, a.mobileNo, a.city, ...(texts[a.id] ?? []))),
     [accounts, tab, q, texts],
   );
@@ -104,6 +121,8 @@ export function LedgerList() {
               onChange={setTab}
               items={[
                 { value: 'all' as Tab, label: 'All Accounts', count: accounts.length },
+                { value: 'sales' as Tab, label: 'Sales (Customers)', count: accounts.filter(isSales).length },
+                { value: 'purchase' as Tab, label: 'Purchase (Suppliers)', count: accounts.filter(isPurchase).length },
                 { value: 'bank' as Tab, label: 'Bank Accounts', count: accounts.filter((a) => BANK_GROUPS.includes(a.group)).length },
                 { value: 'cash' as Tab, label: 'Cash Accounts', count: accounts.filter((a) => CASH_GROUPS.includes(a.group)).length },
               ]}
@@ -129,6 +148,8 @@ export function LedgerList() {
                     <th>Account Name</th>
                     <th>Group Name</th>
                     <th className="r">Opening Balance</th>
+                    {trading && <th className="r">{tab === 'sales' ? 'Billed' : 'Billed by Supplier'}</th>}
+                    {trading && <th className="r">{tab === 'sales' ? 'Received' : 'Paid'}</th>}
                     <th className="r">Closing Balance</th>
                     <th />
                   </tr>
@@ -141,6 +162,8 @@ export function LedgerList() {
                       <td className="r">
                         <DrCr amount={opening[a.id] ?? 0} />
                       </td>
+                      {trading && <td className="r num nowrap">{inr(trade[a.id]?.billed ?? 0)}</td>}
+                      {trading && <td className="r num nowrap">{inr(trade[a.id]?.settled ?? 0)}</td>}
                       <td className="r">
                         <DrCr amount={closing[a.id] ?? 0} />
                       </td>
@@ -200,11 +223,11 @@ export function EntryActions({ entry, onClose }: { entry: Pick<LedgerEntry, 'sou
               </tr>
               <tr>
                 <td className="muted">Debit</td>
-                <td className="r num acct-in">{entry.debit > 0 ? inr(entry.debit) : '—'}</td>
+                <td className="r num acct-debit">{entry.debit > 0 ? inr(entry.debit) : '—'}</td>
               </tr>
               <tr>
                 <td className="muted">Credit</td>
-                <td className="r num" style={{ color: 'var(--info)' }}>{entry.credit > 0 ? inr(entry.credit) : '—'}</td>
+                <td className="r num acct-credit">{entry.credit > 0 ? inr(entry.credit) : '—'}</td>
               </tr>
             </tbody>
           </table>
@@ -272,7 +295,7 @@ export function LedgerView({ query }: { query: URLSearchParams }) {
   const range = custom ? customDateRange(from, to) : fy;
   const account = books?.accounts.find((a) => a.id === accountId);
   const statement = useMemo(() => (books && account ? ledgerStatement(account, ledgerEntries(books, account.id), range) : null), [books, account, range]);
-  const shown = useMemo(() => (statement ? statement.rows.filter((r) => matches(q, r.particulars, r.narration, r.refNo, r.voucherNo)) : []), [statement, q]);
+  const shown = useMemo(() => (statement ? statement.rows.filter((r) => matches(q, r.particulars, r.narration, r.refNo, r.voucherNo, r.billNo, r.bankRef)) : []), [statement, q]);
   const scroller = useRef<HTMLDivElement>(null);
 
   // the newest entry in view first, like the reference: scroll the statement to its end
@@ -310,7 +333,7 @@ export function LedgerView({ query }: { query: URLSearchParams }) {
             <FySelector earliest={books ? earliestDate(books) : null} />
             {account && statement && <DocButtons build={(u) => ledgerSpec(account, statement, range, u)} />}
             <button className="btn" onClick={() => go(av('ledger'))}>
-              <ArrowLeft size={15} /> Back
+              <ArrowLeft size={15} /> Back to Ledger
             </button>
           </>
         }
@@ -347,6 +370,8 @@ export function LedgerView({ query }: { query: URLSearchParams }) {
                   <tr>
                     <th>Date</th>
                     <th>Particulars</th>
+                    <th>Bill No.</th>
+                    <th>Bank / Txn Ref</th>
                     <th>Ref / Reg. No.</th>
                     <th className="r">Debit</th>
                     <th className="r">Credit</th>
@@ -356,7 +381,7 @@ export function LedgerView({ query }: { query: URLSearchParams }) {
                 <tbody>
                   <tr className="total-row">
                     <td className="nowrap">{fmtDate(range.start)}</td>
-                    <td className="strong" colSpan={4}>
+                    <td className="strong" colSpan={6}>
                       Opening Balance
                     </td>
                     <td className="r">
@@ -365,7 +390,7 @@ export function LedgerView({ query }: { query: URLSearchParams }) {
                   </tr>
                   {shown.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 24 }}>
+                      <td colSpan={8} className="muted" style={{ textAlign: 'center', padding: 24 }}>
                         {q ? 'No entry matches your search.' : 'No entries in this period.'}
                       </td>
                     </tr>
@@ -377,9 +402,11 @@ export function LedgerView({ query }: { query: URLSearchParams }) {
                           {r.particulars}
                           {r.narration && <div className="sub">{r.narration}</div>}
                         </td>
+                        <td className="mono">{r.billNo || '—'}</td>
+                        <td>{r.bankRef || '—'}</td>
                         <td>{r.refNo || '—'}</td>
-                        <td className="r num acct-in nowrap">{r.debit > 0 ? inr(r.debit) : ''}</td>
-                        <td className="r num nowrap" style={{ color: 'var(--info)' }}>{r.credit > 0 ? inr(r.credit) : ''}</td>
+                        <td className="r num acct-debit nowrap">{r.debit > 0 ? inr(r.debit) : ''}</td>
+                        <td className="r num acct-credit nowrap">{r.credit > 0 ? inr(r.credit) : ''}</td>
                         <td className="r">
                           <DrCr amount={r.balance} />
                         </td>
@@ -388,16 +415,16 @@ export function LedgerView({ query }: { query: URLSearchParams }) {
                   )}
                   <tr className="total-row">
                     <td />
-                    <td className="strong" colSpan={2}>
+                    <td className="strong" colSpan={4}>
                       Total
                     </td>
-                    <td className="r num strong nowrap">{inr(statement.totalDebit)}</td>
-                    <td className="r num strong nowrap">{inr(statement.totalCredit)}</td>
+                    <td className="r num strong nowrap acct-debit">{inr(statement.totalDebit)}</td>
+                    <td className="r num strong nowrap acct-credit">{inr(statement.totalCredit)}</td>
                     <td />
                   </tr>
                   <tr className="total-row">
                     <td className="nowrap">{fmtDate(range.end)}</td>
-                    <td className="strong" colSpan={4}>
+                    <td className="strong" colSpan={6}>
                       Closing Balance
                     </td>
                     <td className="r strong">

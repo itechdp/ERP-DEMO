@@ -12,7 +12,7 @@ import { dateOf, defaultVoucherDate, inFy, useFy } from '../fy';
 import { ACC_FORMS, journalSpec } from '../print';
 import { deleteEntry, saveJournal } from '../service';
 import type { Journal } from '../types';
-import { AccountPicker, BooksGate, FyDateHint, FySelector, av, goBack, useAccBooks } from '../components';
+import { AccountPicker, nextAccNo, BooksGate, FyDateHint, FySelector, av, goBack, useAccBooks } from '../components';
 
 const VIEW = 'journal-voucher';
 
@@ -88,7 +88,7 @@ export function JournalList() {
                       <td className="acct-no jv">{r.no}</td>
                       <td className="nowrap">{fmtDate(r.date)}</td>
                       <td>
-                        <span className={`badge ${r.side === 'credit' ? 'b-blue' : 'b-green'}`}>{r.side === 'credit' ? 'Credit' : 'Debit'}</span>
+                        <span className={`badge ${r.side === 'credit' ? 'b-green' : 'b-red'}`}>{r.side === 'credit' ? 'Credit' : 'Debit'}</span>
                       </td>
                       <td>
                         {names[r.primary] ?? '—'}
@@ -253,10 +253,7 @@ export function JournalForm({ query }: { query: URLSearchParams }) {
                       <FyDateHint date={date} />
                     </Field>
                     <Field label="Voucher Number (Auto)">
-                      <div className="acct-auto">{record ? record.no : 'Auto-generated on save'}</div>
-                    </Field>
-                    <Field label="Ref / Registration No.">
-                      <input className="input" placeholder="e.g. GJ06AB1234" value={refNo} onChange={(e) => setRefNo(e.target.value.toUpperCase())} />
+                      <div className="acct-auto" title="Given when you save"><b className="mono">{record ? record.no : nextAccNo((books?.journals ?? []).map((j) => j.no), 'JV-', date)}</b></div>
                     </Field>
                   </div>
 

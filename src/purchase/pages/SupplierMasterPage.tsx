@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Write } from '../../auth/access';
 import { Badge, Confirm, Empty, Field, FilterMenu, Modal, PageHeader, Search } from '../../components/ui';
 import { matches } from '../../components/format';
 import { useStore } from '../../store/StoreContext';
 import { useSuppliers } from '../hooks/usePurchase';
-import { deleteSupplier, saveSupplier } from '../services/supplierService';
+import { deleteSupplier, fetchNextSupplierCode, saveSupplier } from '../services/supplierService';
 import type { Supplier } from '../types';
 import { ListButtons } from '../../export/docOutput';
 import { FORM_FORMATS } from '../../export/xlsxSheet';
@@ -23,6 +23,13 @@ export function SupplierMasterPage() {
 
   // Form state
   const [form, setForm] = useState<Partial<Supplier>>({});
+  const [nextCode, setNextCode] = useState('');
+  // the code a new supplier would get, shown in the Code box
+  useEffect(() => {
+    if (modalOpen && !editing) void fetchNextSupplierCode().then(setNextCode);
+  }, [modalOpen, editing]);
+  const typedCode = (form.code ?? '').trim();
+  const codeTaken = typedCode !== '' && suppliers.some((s) => s.id !== editing?.id && s.code.trim().toLowerCase() === typedCode.toLowerCase());
 
   const openNew = () => {
     setEditing(null);
@@ -52,6 +59,10 @@ export function SupplierMasterPage() {
   const handleSave = async () => {
     if (!form.name?.trim()) {
       toast({ kind: 'error', title: 'Supplier name required', message: 'Please enter a valid company name.' });
+      return;
+    }
+    if (codeTaken) {
+      toast({ kind: 'error', title: 'Supplier code already used', message: `Code ${typedCode} belongs to another supplier.` });
       return;
     }
     try {
@@ -254,6 +265,14 @@ export function SupplierMasterPage() {
         }
       >
         <div className="form-grid">
+          <Field label="Supplier Code" hint={codeTaken ? undefined : editing ? undefined : 'Leave as it is for the next free code — a code freed by a deleted supplier is used again.'} error={codeTaken ? `Code ${typedCode} is already used by another supplier.` : undefined}>
+            <input
+              className="mono"
+              value={form.code ?? ''}
+              onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
+              placeholder={editing ? '' : nextCode || 'Automatic'}
+            />
+          </Field>
           <Field label="Supplier Name" required full>
             <input
               value={form.name ?? ''}

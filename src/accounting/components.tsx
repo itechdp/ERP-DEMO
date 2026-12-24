@@ -2,13 +2,14 @@
 // Building blocks shared by the accounting pages.
 // ---------------------------------------------------------------------------
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Banknote, Check, ChevronDown, ChevronRight, Search as SearchIcon, Wand2, X } from 'lucide-react';
+import { Banknote, Check, ChevronDown, ChevronRight, Plus, Search as SearchIcon, Wand2, X } from 'lucide-react';
 import { useAccess } from '../auth/access';
-import { Empty, go, type Icon } from '../components/ui';
+import { Empty, Field, Modal, go, type Icon } from '../components/ui';
 import { describeBalance, denominationTotal, inr, NOTES, type DenomInput } from './engine';
 import { currentFy, fyOf, listFinancialYears, useFy, type FyRange } from './fy';
-import { useBooks } from './service';
-import type { Account } from './types';
+import { saveAccount, useBooks } from './service';
+import { BANK_GROUPS, GROUP_NAMES, type Account } from './types';
+import { useStore } from '../store/StoreContext';
 import './accounting.css';
 
 /** the shared books for the signed-in user */
@@ -63,6 +64,17 @@ export function FyDateHint({ date }: { date: string }) {
   return <div className="acct-fyhint">This date is in FY {fyOf(date).label}, not the selected FY.</div>;
 }
 
+// ------------------------------------------------------- next voucher number ---
+/** the number the next voucher of a series will get (CR-2627-0004): same rule as the database — the series restarts every financial year. Shown before saving; the database gives the real one. */
+export function nextAccNo(existing: string[], base: string, date: string): string {
+  const d = date ? new Date(date + 'T00:00:00') : new Date();
+  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  const prefix = `${base}${String(y % 100).padStart(2, '0')}${String((y + 1) % 100).padStart(2, '0')}-`;
+  let max = 0;
+  for (const n of existing) if (n.startsWith(prefix) && /^\d+$/.test(n.slice(prefix.length))) max = Math.max(max, Number(n.slice(prefix.length)));
+  return prefix + String(max + 1).padStart(4, '0');
+}
+
 // --------------------------------------------------------- account picker ---
 const initials = (s: string) =>
   (s || '?')
@@ -84,7 +96,10 @@ export function AccountPicker({
   emptyText = 'No accounts found — add one under Account Vouchers → Account',
   bad,
   disabled,
+  groups,
 }: {
+  /** the groups an account made from here may belong to (a cash / bank field offers only those); all groups when not given */
+  groups?: string[] | null;
   accounts: Account[];
   value: number | null;
   onChange: (id: number | null) => void;
@@ -97,6 +112,14 @@ export function AccountPicker({
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [hl, setHl] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const { canWrite } = useAccess();
+  const { masters } = useStore();
+  // an account linked to a customer is also found by that customer's code (C-012)
+  const codeOf = useMemo(() => {
+    const byId = new Map(masters.customerList.map((c) => [c.id, c.code.trim()]));
+    return (a: Account) => (a.customerId != null ? byId.get(a.customerId) ?? '' : '');
+  }, [masters.customerList]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -112,9 +135,9 @@ export function AccountPicker({
   const { shown, total } = useMemo(() => {
     const t = q.trim().toLowerCase();
     const list = accounts.filter((a) => a.id !== exclude);
-    const m = t ? list.filter((a) => `${a.name} ${a.group} ${a.mobileNo} ${a.area} ${a.city} ${a.state} ${a.pincode}`.toLowerCase().includes(t)) : list;
+    const m = t ? list.filter((a) => `${a.name} ${codeOf(a)} ${a.group} ${a.mobileNo} ${a.area} ${a.city} ${a.state} ${a.pincode}`.toLowerCase().includes(t)) : list;
     return { shown: m.slice(0, MAX_SHOWN), total: m.length };
-  }, [accounts, q, exclude]);
+  }, [accounts, q, exclude, codeOf]);
   const pick = (id: number) => {
     onChange(id);
     setOpen(false);
@@ -145,7 +168,7 @@ export function AccountPicker({
             <input
               autoFocus
               value={q}
-              placeholder="Search account…"
+              placeholder="Search by name or customer code…"
               onChange={(e) => {
                 setQ(e.target.value);
                 setHl(0);
@@ -172,7 +195,7 @@ export function AccountPicker({
                 <button key={a.id} type="button" role="option" aria-selected={a.id === value} className={`acct-pick-row ${a.id === value ? 'on' : ''} ${i === hl ? 'hl' : ''}`} onMouseEnter={() => setHl(i)} onClick={() => pick(a.id)}>
                   <span className="acct-pick-av">{initials(a.name)}</span>
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <div className="tt">{a.name}</div>
+                    <div className="tt">{a.name}{codeOf(a) && <span className="muted mono" style={{ marginLeft: 8, fontSize: 12 }}>{codeOf(a)}</span>}</div>
                     <div className="ss">
                       {a.group}
                       {a.mobileNo ? ` · ${a.mobileNo}` : ''}
@@ -184,10 +207,61 @@ export function AccountPicker({
               ))
             )}
           </div>
+          {canWrite('account_vouchers') && (
+            <button type="button" className="acct-pick-add" onClick={() => { setAdding(true); setOpen(false); }}>
+              <Plus size={14} /> Add new account{q.trim() ? ` “${q.trim()}”` : ''}
+            </button>
+          )}
           {total > MAX_SHOWN && <div className="acct-pick-more">Showing {MAX_SHOWN} of {total} — keep typing to narrow down</div>}
         </div>
       )}
+      {adding && <QuickAccount groups={groups ?? null} name={q} onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); onChange(id); }} />}
     </div>
+  );
+}
+
+/** a small "add account" window opened from an account picker: name, group and opening balance — the rest can be filled in later under Account */
+function QuickAccount({ groups, name: start, onClose, onSaved }: { groups: string[] | null; name: string; onClose: () => void; onSaved: (id: number) => void }) {
+  const { toast } = useStore();
+  const options = groups ?? GROUP_NAMES;
+  const [name, setName] = useState(start.trim());
+  const [group, setGroup] = useState(options.length === 1 ? options[0] : '');
+  const [amt, setAmt] = useState('');
+  const [type, setType] = useState<'debit' | 'credit'>('debit');
+  const [busy, setBusy] = useState(false);
+  const bank = BANK_GROUPS.includes(group);
+  const save = async () => {
+    if (!name.trim()) return toast({ kind: 'error', title: 'Enter the account name' });
+    if (!group) return toast({ kind: 'error', title: 'Choose the group' });
+    setBusy(true);
+    try {
+      const n = Math.abs(Number(amt) || 0);
+      const id = await saveAccount(null, { accountType: 'other', customerId: null, supplierId: null, name: name.trim(), group, opening: type === 'credit' ? -n : n, city: '', pincode: '', area: '', mobileNo: '', state: '', panNo: '', aadharNo: '', gstinNo: '', creditDays: '7', bankName: '', bankBranch: '', ifscCode: '', bankAccountNo: '', otherDetails: '' });
+      toast({ kind: 'success', title: `Account ${name.trim()} added` });
+      onSaved(id);
+    } catch (e) {
+      toast({ kind: 'error', title: 'Could not add the account', message: e instanceof Error ? e.message : String(e) });
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title="Add account" subtitle={bank ? 'Bank details can be added later under Account.' : 'More details can be added later under Account.'} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={() => void save()}>Save account</button></>}>
+      <div className="form-grid">
+        <Field label="Account name" required><input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Group" required>
+          <select value={group} onChange={(e) => setGroup(e.target.value)}>
+            <option value="">Select group</option>
+            {options.map((g) => <option key={g}>{g}</option>)}
+          </select>
+        </Field>
+        <Field label="Opening balance (optional)">
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 110px', gap: 8 }}>
+            <input className="input" type="number" min={0} step="0.01" placeholder="0.00" value={amt} onChange={(e) => setAmt(e.target.value)} />
+            <select value={type} onChange={(e) => setType(e.target.value as 'debit' | 'credit')} aria-label="Debit or credit"><option value="debit">Debit</option><option value="credit">Credit</option></select>
+          </div>
+        </Field>
+      </div>
+    </Modal>
   );
 }
 
