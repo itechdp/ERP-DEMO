@@ -131,8 +131,30 @@ export interface Voucher {
   denomination: Denomination | null;
   returnDenomination: Denomination | null;
   changeAmount: number | null;
+  /** Credit / Debit Note details (migration 121) */
+  noteEffect: string;
+  noteCategory: string;
+  origInvoiceNo: string;
+  origInvoiceDate: string;
+  reason: string;
+  remarks: string;
+  noteItems: NoteItem[];
+  taxable: number;
+  tax: number;
   createdBy: string;
   createdAt: string;
+}
+
+export interface NoteItem {
+  itemName: string;
+  hsnCode: string;
+  qty: number;
+  rate: number;
+  gstType: 'CGST/SGST' | 'IGST';
+  taxRate: number;
+  taxable: number;
+  tax: number;
+  total: number;
 }
 
 export interface JournalLine {

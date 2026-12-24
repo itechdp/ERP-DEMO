@@ -8,6 +8,7 @@ import { earliestDate } from '../engine';
 import { FySelector, HubCard, av, useAccBooks, type HubCardDef } from '../components';
 import { VIEW_KIND, VoucherForm, VoucherList } from './VoucherPages';
 import { JournalForm, JournalList } from './JournalPages';
+import { NoteForm } from './NotePages';
 import { BillForm, BillList, ItemsPage } from './BillPages';
 import { AccountForm, AccountsList } from './AccountPages';
 import { LedgerList, LedgerView } from './LedgerPages';
@@ -108,6 +109,7 @@ export function AccountVouchersRouter({ query }: { query: URLSearchParams }) {
   if (query.has('draft') && !canWrite('voucher_approvals')) return <NoAccess />;
 
   const kind = VIEW_KIND[view];
+  if (kind === 'credit_note' || kind === 'debit_note') return isForm ? <NoteForm kind={kind} query={query} /> : <NextBar view={view}><VoucherList kind={kind} /></NextBar>;
   if (kind) return isForm ? <VoucherForm kind={kind} query={query} /> : <NextBar view={view}><VoucherList kind={kind} /></NextBar>;
   switch (view) {
     case 'journal-voucher':

@@ -8,9 +8,9 @@ import { usePaged } from '../../components/Pager';
 import { DocButtons, ListButtons } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
 import { BillPicker } from '../SettleBills';
-import { accountBalance, openBills, denominationFromPayload, denominationPayload, denominationTotal, inr, num, round2, type DenomInput } from '../engine';
+import { accountBalance, placeOf, openBills, denominationFromPayload, denominationPayload, denominationTotal, inr, num, round2, type DenomInput } from '../engine';
 import { dateOf, defaultVoucherDate, inFy, useFy } from '../fy';
-import { ACC_FORMS, voucherSpec } from '../print';
+import { ACC_FORMS, noteSpec, voucherSpec } from '../print';
 import { deleteEntry, fetchDraft, saveDraftEdits, saveVoucher } from '../service';
 import { BANK_CASH_GROUPS, CASH_GROUPS, KIND_SOURCE, TXN_TYPES, type Account, type Draft, type Voucher, type VoucherKind } from '../types';
 import { AccountPicker, nextAccNo, BalanceCard, BooksGate, DenominationInput, FyDateHint, FySelector, av, goBack, useAccBooks } from '../components';
@@ -84,7 +84,7 @@ export function VoucherList({ kind }: { kind: VoucherKind }) {
             <button className="btn btn-subtle" onClick={() => go(av())}>
               <ArrowLeft size={15} /> Vouchers
             </button>
-            <ListButtons doc={() => ({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ no: r.no, date: r.date, from: names[r.from], to: names[r.to], txn: r.txnType, txnNo: r.chequeNo, bills: settledOf(r.id).map((x) => x.no).join(', ') || r.billNo, amount: r.amount })), cols: [{ label: 'Voucher No.', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'From Account', key: 'from', width: 26 }, { label: 'To Account', key: 'to', width: 26 }, ...(cfg.bank ? [{ label: 'Transaction Type', key: 'txn', width: 16 }, { label: 'Cheque / UTR / Ref. No.', key: 'txnNo', width: 22 }] : []), ...(kind === 'contra' ? [] : [{ label: 'Against Bills', key: 'bills', width: 26 }]), { label: 'Amount (₹)', key: 'amount', kind: 'money' as const }], totals: ['amount'] })} />
+            <ListButtons doc={() => ({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ no: r.no, date: r.date, from: names[r.from], to: names[r.to], city: placeOf(books!, cfg.receipt ? r.from : r.to).city, state: placeOf(books!, cfg.receipt ? r.from : r.to).state, txn: r.txnType, txnNo: r.chequeNo, bills: settledOf(r.id).map((x) => x.no).join(', ') || r.billNo, amount: r.amount })), cols: [{ label: 'Voucher No.', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'From Account', key: 'from', width: 26 }, { label: 'To Account', key: 'to', width: 26 }, ...(kind === 'contra' ? [] : [{ label: 'Party City', key: 'city', width: 18 }, { label: 'Party State', key: 'state', width: 16 }]), ...(cfg.bank ? [{ label: 'Transaction Type', key: 'txn', width: 16 }, { label: 'Cheque / UTR / Ref. No.', key: 'txnNo', width: 22 }] : []), ...(kind === 'contra' ? [] : [{ label: 'Against Bills', key: 'bills', width: 26 }]), { label: 'Amount (₹)', key: 'amount', kind: 'money' as const }], totals: ['amount'] })} />
             {write && (
               <button className="btn btn-primary" onClick={() => go(av(cfg.view, { new: 1 }))}>
                 <Plus size={15} /> Add {cfg.title}
@@ -139,7 +139,7 @@ export function VoucherList({ kind }: { kind: VoucherKind }) {
                               <Pencil size={16} />
                             </button>
                           )}
-                          <DocButtons compact build={(u) => voucherSpec(r, names, u, settledOf(r.id))} />
+                          <DocButtons compact build={(u) => (r.kind === 'credit_note' || r.kind === 'debit_note' ? noteSpec(r, names, u) : voucherSpec(r, names, u, settledOf(r.id)))} />
                           {write && (
                             <button className="icon-btn danger" title="Delete" aria-label={`Delete ${r.no}`} onClick={() => setDel(r)}>
                               <Trash2 size={16} />

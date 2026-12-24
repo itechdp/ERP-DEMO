@@ -45,6 +45,8 @@ export interface SheetBlock {
   /** how many sheet columns each header/cell spans; must add up to the number of sheet columns */
   spans?: number[];
   align?: ('left' | 'right' | 'center')[];
+  /** columns that are money: every number shows 2 decimals and thousands separators */
+  money?: boolean[];
   rows: SheetRow[];
 }
 export interface SheetSpec {
@@ -106,8 +108,35 @@ async function logo(logoHeight = 34): Promise<{ content: Blob; width: number; he
   }
 }
 
+/** how many characters a value takes up on screen (numbers get their thousands separators) */
+const shown = (v: SheetValue) => (v == null ? '' : typeof v === 'number' ? v.toLocaleString('en-IN', { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(v) ? 0 : 2 }) : String(v));
+const longestLine = (v: SheetValue) => Math.max(0, ...shown(v).split('\n').map((l) => l.length));
+const MAX_COL = 46;
+
+/** widen each single column to fit its longest value (plus breathing room) — never narrower than the form asked for */
+function fitWidths(spec: SheetSpec): number[] {
+  const widths = [...spec.widths];
+  for (const b of spec.blocks) {
+    const spans = b.spans ?? Array(b.headers.length).fill(1);
+    let at = 0;
+    b.headers.forEach((h, i) => {
+      if (spans[i] === 1) {
+        const longest = Math.max(
+          ...h.split(' ').map((w) => w.length), // a header may wrap, but never in the middle of a word
+          ...b.rows.map((r) => longestLine(r.cells[i])),
+        );
+        const typical = b.rows.some((r) => typeof r.cells[i] === 'number') ? longest : Math.min(longest, MAX_COL - 4);
+        widths[at] = Math.max(widths[at], Math.min(typical + 4, MAX_COL));
+      }
+      at += spans[i];
+    });
+  }
+  return widths;
+}
+
 export async function downloadFormSheet(spec: SheetSpec) {
-  const n = spec.widths.length;
+  const widths = fitWidths(spec);
+  const n = widths.length;
   const pad = (cells: Cell[]): Cell[] => [...cells, ...Array<Cell>(Math.max(0, n - cells.reduce((t, c) => t + (c?.columnSpan ?? 1), 0)))];
   const data: Cell[][] = [];
   // the row height is a style of the row's first cell
@@ -131,9 +160,9 @@ export async function downloadFormSheet(spec: SheetSpec) {
     const cells: Cell[] = [];
     parts.forEach((p, i) => {
       const span = i === parts.length - 1 ? n - base * (parts.length - 1) : base;
-      cells.push(txt(p, { columnSpan: span, ...LINE }), ...blank(span - 1));
+      cells.push(txt(p, { columnSpan: span, indent: 1, wrap: true, ...LINE }), ...blank(span - 1));
     });
-    rowAt(cells, 22);
+    rowAt(cells, 24);
   }
 
   // ---- tables
@@ -142,18 +171,25 @@ export async function downloadFormSheet(spec: SheetSpec) {
     const spans = b.spans ?? Array(b.headers.length).fill(1);
     const fill = (cells: Cell[], i: number) => [cells[0], ...blank(spans[i] - 1)];
     if (b.heading) rowAt(pad([txt(b.heading, { columnSpan: n, fontWeight: 'bold', backgroundColor: '#f1f5f9', ...LINE })]), 22);
+    const colAt: number[] = [];
+    spans.reduce((a, sp, i) => ((colAt[i] = a), a + sp), 0);
+    const room = (i: number) => widths.slice(colAt[i], colAt[i] + spans[i]).reduce((t, w) => t + w, 0) - 3;
+    const linesOf = (v: SheetValue, i: number) => shown(v).split('\n').reduce((t, l) => t + Math.max(1, Math.ceil(l.length / Math.max(room(i), 4))), 0);
+    // a column that has any decimal shows every number with 2 decimals, so the figures line up
+    const decimals = b.headers.map((_, i) => !!b.money?.[i] || b.rows.some((r) => typeof r.cells[i] === 'number' && !Number.isInteger(r.cells[i])));
     rowAt(
       b.headers.flatMap((h, i) => fill([txt(h, { columnSpan: spans[i], fontWeight: 'bold', align: 'center', wrap: true, backgroundColor: '#e8eef5', ...LINE })], i)),
-      30,
+      Math.max(30, 17 * Math.max(...b.headers.map((h, i) => linesOf(h, i))) + 8),
     );
     if (spec.chart && bi === spec.chart.block) chartAt = { first: data.length + 1, last: data.length + b.rows.length };
     for (const r of b.rows) {
       rowAt(
         b.headers.flatMap((_, i) => {
           const align = b.align?.[i] ?? (typeof r.cells[i] === 'number' ? 'right' : 'left');
-          return fill([val(r.cells[i], { columnSpan: spans[i], align, wrap: true, ...(r.bold ? { fontWeight: 'bold' } : {}), ...LINE })], i);
+          const isNum = typeof r.cells[i] === 'number';
+          return fill([val(r.cells[i], { columnSpan: spans[i], align, wrap: true, ...(align === 'center' ? {} : { indent: 1 }), ...(isNum && decimals[i] ? { format: '#,##0.00' } : {}), ...(r.bold ? { fontWeight: 'bold' } : {}), ...LINE })], i);
         }),
-        20,
+        Math.max(22, 16 * Math.max(...r.cells.map((c, i) => (i < spans.length ? linesOf(c, i) : 1))) + 8),
       );
     }
   }
@@ -165,7 +201,7 @@ export async function downloadFormSheet(spec: SheetSpec) {
 
   const img = await logo();
   const file = writeExcelFile(data as never, {
-    columns: spec.widths.map((width) => ({ width })),
+    columns: widths.map((width) => ({ width })),
     sheet: spec.sheet.slice(0, 31),
     ...(img || spec.images?.length
       ? {

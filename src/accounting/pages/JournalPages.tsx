@@ -7,7 +7,7 @@ import { fmtDate, matches } from '../../components/format';
 import { usePaged } from '../../components/Pager';
 import { DocButtons, ListButtons } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
-import { earliestDate, inr, num, round2 } from '../engine';
+import { placeOf, earliestDate, inr, num, round2 } from '../engine';
 import { dateOf, defaultVoucherDate, inFy, useFy } from '../fy';
 import { ACC_FORMS, journalSpec } from '../print';
 import { deleteEntry, saveJournal } from '../service';
@@ -45,7 +45,7 @@ export function JournalList() {
             <button className="btn btn-subtle" onClick={() => go(av())}>
               <ArrowLeft size={15} /> Vouchers
             </button>
-            <ListButtons doc={() => ({ filename: 'Journal Vouchers', title: 'Journal Voucher Register', form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ no: r.no, date: r.date, side: r.side === 'credit' ? 'Credit' : 'Debit', acc: names[r.primary], amount: r.amount })), cols: [{ label: 'Voucher No.', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'Entry Type', key: 'side' }, { label: 'Account', key: 'acc', width: 28 }, { label: 'Amount (₹)', key: 'amount', kind: 'money' }], totals: ['amount'] })} />
+            <ListButtons doc={() => ({ filename: 'Journal Vouchers', title: 'Journal Voucher Register', form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ no: r.no, date: r.date, side: r.side === 'credit' ? 'Credit' : 'Debit', acc: names[r.primary], city: placeOf(books!, r.primary).city, state: placeOf(books!, r.primary).state, amount: r.amount })), cols: [{ label: 'Voucher No.', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'Entry Type', key: 'side' }, { label: 'Account', key: 'acc', width: 28 }, { label: 'City', key: 'city', width: 18 }, { label: 'State', key: 'state', width: 16 }, { label: 'Amount (₹)', key: 'amount', kind: 'money' }], totals: ['amount'] })} />
             {write && (
               <button className="btn btn-primary" onClick={() => go(av(VIEW, { new: 1 }))}>
                 <Plus size={15} /> Add Journal Voucher

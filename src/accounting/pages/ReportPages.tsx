@@ -211,7 +211,7 @@ export function ReceivablePayable({ which }: { which: 'receivable' | 'payable' }
           <>
             <FySelector earliest={books ? earliestDate(books) : null} />
             {backToReports}
-            <ListButtons doc={() => ({ filename: `${title} Report`, title: `${title} Report`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ name: r.account.name, group: r.account.group, amount: r.balance, overdue: r.overdue, status: statusLine(r) })), cols: [{ label: 'Account Name', key: 'name', width: 32 }, { label: 'Group Name', key: 'group', width: 22 }, { label: `${title} Amount (₹)`, key: 'amount', kind: 'money' }, { label: 'Overdue (₹)', key: 'overdue', kind: 'money' }, { label: 'Due Status', key: 'status', width: 24 }], totals: ['amount', 'overdue'] })} />
+            <ListButtons doc={() => ({ filename: `${title} Report`, title: `${title} Report`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ name: r.account.name, group: r.account.group, city: r.account.city, state: r.account.state, amount: r.balance, overdue: r.overdue, status: statusLine(r) })), cols: [{ label: 'Account Name', key: 'name', width: 32 }, { label: 'Group Name', key: 'group', width: 22 }, { label: 'City', key: 'city', width: 18 }, { label: 'State', key: 'state', width: 16 }, { label: `${title} Amount (₹)`, key: 'amount', kind: 'money' }, { label: 'Overdue (₹)', key: 'overdue', kind: 'money' }, { label: 'Due Status', key: 'status', width: 24 }], totals: ['amount', 'overdue'] })} />
           </>
         }
       />
@@ -251,6 +251,7 @@ export function ReceivablePayable({ which }: { which: 'receivable' | 'payable' }
                     <th style={{ width: 28 }} />
                     <th>Account Name</th>
                     <th>Group Name</th>
+                    <th>City / State</th>
                     <th className="r">{title} Amount</th>
                     <th className="r">Overdue</th>
                     <th>Due Status</th>
@@ -262,7 +263,7 @@ export function ReceivablePayable({ which }: { which: 'receivable' | 'payable' }
                     <FragmentRow key={r.account.id} r={r} recv={recv} open={!!open[r.account.id]} toggle={() => setOpen((o) => ({ ...o, [r.account.id]: !o[r.account.id] }))} />
                   ))}
                   <tr className="total-row">
-                    <td colSpan={3} className="strong">
+                    <td colSpan={4} className="strong">
                       Total
                     </td>
                     <td className="r num strong nowrap">{inr(total)}</td>
@@ -287,6 +288,7 @@ function FragmentRow({ r, recv, open, toggle }: { r: AgingRow; recv: boolean; op
         <td className="muted">{open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</td>
         <td className="strong">{r.account.name}</td>
         <td className="nowrap">{r.account.group}</td>
+        <td>{[r.account.city, r.account.state].filter(Boolean).join(', ') || '—'}</td>
         <td className={`r num strong nowrap ${recv ? 'acct-debit' : 'acct-credit'}`}>{inr(r.balance)}</td>
         <td className={`r num nowrap ${r.overdue > 0 ? 'acct-debit' : 'muted'}`}>{r.overdue > 0 ? inr(r.overdue) : '—'}</td>
         <td className="nowrap"><span className={`badge ${STATUS_BADGE[r.status]}`}>{statusLine(r)}</span></td>
@@ -299,7 +301,7 @@ function FragmentRow({ r, recv, open, toggle }: { r: AgingRow; recv: boolean; op
       {open && (
         <tr>
           <td />
-          <td colSpan={6} style={{ paddingTop: 0 }}>
+          <td colSpan={7} style={{ paddingTop: 0 }}>
             <table className="tbl compact">
               <thead>
                 <tr><th>Bill No.</th><th>Bill Date</th><th>Due Date</th><th className="r">Pending</th><th>Status</th></tr>

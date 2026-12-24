@@ -788,6 +788,12 @@ export function openBills(books: Books, kind: BillKind, account: number, exceptV
     .sort((a, b) => dateOf(a.bill.date, a.bill.createdAt).localeCompare(dateOf(b.bill.date, b.bill.createdAt)) || a.bill.id - b.bill.id);
 }
 
+/** the city and state of an account (the party columns of the report exports) */
+export function placeOf(books: Books, id: number | null | undefined): { city: string; state: string } {
+  const a = id == null ? undefined : books.accounts.find((x) => x.id === id);
+  return { city: a?.city ?? '', state: a?.state ?? '' };
+}
+
 // ------------------------------------------- receivable / payable: due dates ---
 const dayNumber = (iso: string) => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86400000);
 /** today as YYYY-MM-DD in the user's own time zone */

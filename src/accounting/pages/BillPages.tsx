@@ -2,12 +2,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Eye, Package, Pencil, Plus, RefreshCw, Save, ShoppingBag, ShoppingCart, Trash2 } from 'lucide-react';
 import { useAccess } from '../../auth/access';
-import { Confirm, Empty, Field, Modal, PageHeader, Search, go } from '../../components/ui';
+import { Confirm, Empty, Field, Modal, PageHeader, Search, Tabs, go } from '../../components/ui';
 import { fmtDate, matches } from '../../components/format';
 import { usePaged } from '../../components/Pager';
 import { DocButtons, ListButtons } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
-import { billPaidMap, billSettle, billTotals, earliestDate, inr, lineExclTax, lineInclTax, lineTax, num, rateFromInclTax } from '../engine';
+import { placeOf, billPaidMap, billSettle, billTotals, earliestDate, inr, lineExclTax, lineInclTax, lineTax, num, rateFromInclTax } from '../engine';
 import { addDays, dateOf, defaultVoucherDate, inFy, useFy } from '../fy';
 import { ACC_FORMS, billSpec } from '../print';
 import { deleteEntry, deleteItem, fetchBillItems, fetchDraft, saveBill, saveDraftEdits, saveItem, useItems } from '../service';
@@ -31,18 +31,22 @@ export function BillList({ kind }: { kind: BillKind }) {
   const [fy] = useFy();
   const [q, setQ] = useState('');
   const [del, setDel] = useState<Bill | null>(null);
+  const [typeTab, setTypeTab] = useState<'all' | 'sales' | 'jobwork'>('all'); // Sales Bills only: all · normal sales bills · job work bills
   const write = canWrite('account_vouchers');
   const names = useMemo(() => Object.fromEntries((books?.accounts ?? []).map((a) => [a.id, a.name])) as Record<number, string>, [books]);
   const rows = useMemo(
     () =>
       (books?.bills ?? [])
         .filter((b) => b.kind === kind && inFy(dateOf(b.date, b.createdAt), fy))
+        .filter((b) => kind !== 'sales' || typeTab === 'all' || (typeTab === 'jobwork') === (b.billType === 'Job Work'))
         .filter((b) => matches(q, b.no, partyOf(b, names), b.refNo, b.mode))
         .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id),
-    [books, kind, fy, q, names],
+    [books, kind, fy, q, names, typeTab],
   );
+  const inYear = (books?.bills ?? []).filter((b) => b.kind === kind && inFy(dateOf(b.date, b.createdAt), fy));
+  const jobWorkCount = inYear.filter((b) => b.billType === 'Job Work').length;
   const paidMap = useMemo(() => (books ? billPaidMap(books) : new Map<number, number>()), [books]);
-  const pg = usePaged(rows, `${kind}${q}${fy.startYear}`);
+  const pg = usePaged(rows, `${kind}${q}${fy.startYear}${typeTab}`);
   const total = rows.reduce((s, r) => s + r.total, 0);
   const printOf = async (b: Bill, u: string) => billSpec(b, await fetchBillItems(b.id), books?.accounts.find((a) => a.id === b.account), u);
   return (
@@ -59,7 +63,7 @@ export function BillList({ kind }: { kind: BillKind }) {
             <button className="btn btn-subtle" onClick={() => go(av('items'))}>
               <Package size={15} /> Bill Items
             </button>
-            <ListButtons doc={() => ({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => { const st = billSettle(r, paidMap); return { no: r.no, type: kind === 'sales' ? (r.billType === 'Job Work' ? 'Job Work Bill' : 'Sales Bill') : 'Purchase Bill', date: r.date, party: partyOf(r, names), mode: r.mode, taxable: r.taxable, tax: r.tax, discount: r.discount, total: r.total, paid: st.paid, pending: st.pending, status: st.status, due: r.dueDate }; }), cols: [{ label: 'Bill No.', key: 'no' }, { label: 'Bill Type', key: 'type', width: 14 }, { label: 'Bill Date', key: 'date', kind: 'date' }, { label: cfg.party, key: 'party', width: 28 }, { label: 'Mode', key: 'mode' }, { label: 'Taxable (₹)', key: 'taxable', kind: 'money' }, { label: 'Tax (₹)', key: 'tax', kind: 'money' }, { label: 'Discount (₹)', key: 'discount', kind: 'money' }, { label: 'Amount (₹)', key: 'total', kind: 'money' }, { label: kind === 'sales' ? 'Received (₹)' : 'Paid (₹)', key: 'paid', kind: 'money' }, { label: 'Pending (₹)', key: 'pending', kind: 'money' }, { label: 'Status', key: 'status' }, { label: 'Due Date', key: 'due', kind: 'date' }], totals: ['taxable', 'tax', 'discount', 'total', 'paid', 'pending'] })} />
+            <ListButtons doc={() => ({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => { const st = billSettle(r, paidMap); return { no: r.no, type: kind === 'sales' ? (r.billType === 'Job Work' ? 'Job Work Bill' : 'Sales Bill') : 'Purchase Bill', date: r.date, party: partyOf(r, names), city: placeOf(books!, r.account).city, state: placeOf(books!, r.account).state, mode: r.mode, taxable: r.taxable, tax: r.tax, discount: r.discount, total: r.total, paid: st.paid, pending: st.pending, status: st.status, due: r.dueDate }; }), cols: [{ label: 'Bill No.', key: 'no' }, { label: 'Bill Type', key: 'type', width: 14 }, { label: 'Bill Date', key: 'date', kind: 'date' }, { label: cfg.party, key: 'party', width: 28 }, { label: 'City', key: 'city', width: 18 }, { label: 'State', key: 'state', width: 16 }, { label: 'Mode', key: 'mode' }, { label: 'Taxable (₹)', key: 'taxable', kind: 'money' }, { label: 'Tax (₹)', key: 'tax', kind: 'money' }, { label: 'Discount (₹)', key: 'discount', kind: 'money' }, { label: 'Amount (₹)', key: 'total', kind: 'money' }, { label: kind === 'sales' ? 'Received (₹)' : 'Paid (₹)', key: 'paid', kind: 'money' }, { label: 'Pending (₹)', key: 'pending', kind: 'money' }, { label: 'Status', key: 'status' }, { label: 'Due Date', key: 'due', kind: 'date' }], totals: ['taxable', 'tax', 'discount', 'total', 'paid', 'pending'] })} />
             {write && (
               <button className="btn btn-primary" onClick={() => go(av(cfg.view, { new: 1 }))}>
                 <Plus size={15} /> Add {cfg.title}
@@ -70,6 +74,19 @@ export function BillList({ kind }: { kind: BillKind }) {
       />
       <BooksGate loading={loading && !books} error={error} reload={reload}>
         <div className="card">
+          {kind === 'sales' && (
+            <div className="card-head" style={{ flexWrap: 'wrap', gap: 12 }}>
+              <Tabs
+                value={typeTab}
+                onChange={setTypeTab}
+                items={[
+                  { value: 'all' as const, label: 'All Bills', count: inYear.length },
+                  { value: 'sales' as const, label: 'Sales Bills', count: inYear.length - jobWorkCount },
+                  { value: 'jobwork' as const, label: 'Job Work Bills', count: jobWorkCount },
+                ]}
+              />
+            </div>
+          )}
           <div className="card-head">
             <div className="table-search-row">
               <Search value={q} onChange={setQ} placeholder="Search by bill no., party or reference no…" />
@@ -198,6 +215,8 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
 
   const [payMode, setPayMode] = useState<'Cash' | 'Debit'>('Debit');
   const [billType, setBillType] = useState<'Sales' | 'Job Work'>('Sales');
+  // the page says Job Work Bill when that type is chosen
+  const label = kind === 'sales' && billType === 'Job Work' ? 'Job Work Bill' : cfg.title;
   const [account, setAccount] = useState<number | null>(null);
   const [date, setDate] = useState(defaultVoucherDate(fy));
   const [refNo, setRefNo] = useState('');
@@ -292,10 +311,10 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
     setBusy(true);
     try {
       const r = await saveBill(kind, mode === 'edit' ? id : null, payload(), draftId);
-      toast({ kind: 'success', title: `${cfg.title} ${r.voucher_no} saved`, message: draftId ? 'The draft is approved and recorded in the books.' : undefined });
+      toast({ kind: 'success', title: `${label} ${r.voucher_no} saved`, message: draftId ? 'The draft is approved and recorded in the books.' : undefined });
       leave();
     } catch (e) {
-      toast({ kind: 'error', title: `Could not save the ${cfg.title.toLowerCase()}`, message: e instanceof Error ? e.message : String(e) });
+      toast({ kind: 'error', title: `Could not save the ${label.toLowerCase()}`, message: e instanceof Error ? e.message : String(e) });
       setBusy(false);
     }
   };
@@ -320,8 +339,8 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
   return (
     <>
       <PageHeader
-        eyebrow={`Accounting · ${cfg.title}`}
-        title={`${isView ? 'View' : mode === 'edit' ? 'Edit' : draftId ? 'Review & Approve' : 'Add'} ${cfg.title}`}
+        eyebrow={`Accounting · ${label}`}
+        title={`${isView ? 'View' : mode === 'edit' ? 'Edit' : draftId ? 'Review & Approve' : 'Add'} ${label}`}
         subtitle={draft ? `Proposed from ${draft.sourceRef} (expected total ${inr(draft.amount)}) — check the items and tax, then save to approve.` : undefined}
         actions={
           <>
@@ -478,7 +497,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                         </tbody>
                       </table>
                     </div>
-                    {activeItems.length === 0 && state.products.length === 0 && !isView && <div className="text-xs muted" style={{ marginTop: 8 }}>No items to pick yet — type the item name, or add items with the Bill Items button on the {cfg.title} list.</div>}
+                    {activeItems.length === 0 && state.products.length === 0 && !isView && <div className="text-xs muted" style={{ marginTop: 8 }}>No items to pick yet — type the item name, or add items with the Bill Items button on the {label} list.</div>}
                   </div>
 
                   <div className="acct-totals">
@@ -518,7 +537,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                         </button>
                       )}
                       <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
-                        <Save size={15} /> {mode === 'edit' ? 'Save Changes' : draftId ? `Approve & Save ${cfg.title}` : `Save ${cfg.title}`}
+                        <Save size={15} /> {mode === 'edit' ? 'Save Changes' : draftId ? `Approve & Save ${label}` : `Save ${label}`}
                       </button>
                     </>
                   ))}

@@ -208,7 +208,7 @@ export function listSpec(d: ListDoc, user: string): SheetSpec {
     title: d.title,
     info: [[`Report :- ${d.title}`, `Date :- ${dmy(new Date().toISOString())}`, `Rows :- ${d.rows.length}`], ...(d.info ?? [])],
     widths: [7, ...d.cols.map((c) => c.width ?? Math.max(12, Math.min(34, c.label.length + 4)))],
-    blocks: [{ headers: ['Sr. No.', ...d.cols.map((c) => c.label)], align: ['center', ...d.cols.map((c) => (c.kind === 'num' || c.kind === 'money' ? ('right' as const) : ('left' as const)))], rows }],
+    blocks: [{ headers: ['Sr. No.', ...d.cols.map((c) => c.label)], money: [false, ...d.cols.map((c) => c.kind === 'money')], align: ['center', ...d.cols.map((c) => (c.kind === 'num' || c.kind === 'money' ? ('right' as const) : ('left' as const)))], rows }],
     notes: d.notes,
     layout: d.layout,
     checkedBy: user,

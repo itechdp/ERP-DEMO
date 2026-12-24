@@ -186,3 +186,40 @@ export function ledgerSpec(a: Account, st: LedgerStatement, range: FyRange, user
     checkedBy: user,
   };
 }
+
+/** a Credit Note / Debit Note: header details, the item / ledger lines with GST, totals, reason and remarks */
+export function noteSpec(v: Voucher, names: Record<number, string>, user: string): SheetSpec {
+  const credit = v.kind === 'credit_note';
+  const party = credit ? names[v.from] : names[v.to];
+  const ledger = credit ? names[v.to] : names[v.from];
+  const igst = v.noteItems.some((i) => i.gstType === 'IGST');
+  const rows: SheetValue[][] = v.noteItems.map((i, k) => [k + 1, i.itemName, i.hsnCode, i.qty, i.rate, i.taxable, `${i.taxRate}%${i.gstType === 'IGST' ? ' IGST' : ''}`, i.tax, i.total]);
+  const half = round2(v.tax / 2);
+  return {
+    filename: safe(v.no),
+    sheet: v.no,
+    form: ACC_FORMS.voucher,
+    title: credit ? 'Credit Note' : 'Debit Note',
+    info: [
+      [`Voucher No :- ${v.no}`, `Date :- ${d(v.date)}`, `Type :- ${credit ? 'CN' : 'DN'} ${v.noteEffect || 'Without Stock'}`],
+      [`${v.noteCategory === 'Creditors' ? 'Supplier' : 'Customer'} :- ${party ?? ''}`, `Category :- ${v.noteCategory || (credit ? 'Debtors' : 'Creditors')}`, `Ledger :- ${ledger ?? ''}`],
+      [`Original Invoice :- ${v.origInvoiceNo || v.billNo || ''}`, `Invoice Date :- ${v.origInvoiceDate ? d(v.origInvoiceDate) : ''}`, `Reason :- ${v.reason}`],
+    ],
+    widths: [6, 30, 10, 9, 12, 14, 10, 12, 14],
+    blocks: [
+      {
+        headers: ['Sr. No.', 'Item / Ledger Details', 'HSN', 'Qty', 'Rate (₹)', 'Taxable (₹)', 'GST %', 'Tax (₹)', 'Amount (₹)'],
+        align: ['center', 'left', 'center', 'right', 'right', 'right', 'center', 'right', 'right'],
+        money: [false, false, false, false, true, true, false, true, true],
+        rows: [
+          ...rows.map((cells) => ({ cells })),
+          { cells: ['', '', '', '', '', '', '', 'Taxable', round2(v.taxable)] },
+          ...(igst ? [{ cells: ['', '', '', '', '', '', '', 'IGST', round2(v.tax)] as SheetValue[] }] : [{ cells: ['', '', '', '', '', '', '', 'CGST', half] as SheetValue[] }, { cells: ['', '', '', '', '', '', '', 'SGST', round2(v.tax - half)] as SheetValue[] }]),
+          { cells: ['', '', '', '', '', '', '', 'Total Amount', round2(v.amount)], bold: true },
+        ],
+      },
+    ],
+    notes: v.remarks ? [`Remarks :- ${v.remarks}`] : undefined,
+    checkedBy: user,
+  };
+}

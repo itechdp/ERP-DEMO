@@ -109,7 +109,7 @@ export function LedgerList() {
             <button className="btn btn-subtle" onClick={() => go(av())}>
               <ArrowLeft size={15} /> Vouchers
             </button>
-            <ListButtons doc={() => ({ filename: 'Ledger Balances', title: 'Ledger Balances', form: ACC_FORMS.report, info: [[`Period :- ${fmtDate(range.start)} to ${fmtDate(range.end)}`]], rows: rows.map((a) => ({ name: a.name, group: a.group, opening: opening[a.id] ?? 0, closing: closing[a.id] ?? 0 })), cols: [{ label: 'Account Name', key: 'name', width: 30 }, { label: 'Group Name', key: 'group', width: 24 }, { label: 'Opening (₹, +Dr / −Cr)', key: 'opening', kind: 'money' }, { label: 'Closing (₹, +Dr / −Cr)', key: 'closing', kind: 'money' }] })} />
+            <ListButtons doc={() => ({ filename: 'Ledger Balances', title: 'Ledger Balances', form: ACC_FORMS.report, info: [[`Period :- ${fmtDate(range.start)} to ${fmtDate(range.end)}`]], rows: rows.map((a) => ({ name: a.name, group: a.group, city: a.city, state: a.state, opening: opening[a.id] ?? 0, closing: closing[a.id] ?? 0 })), cols: [{ label: 'Account Name', key: 'name', width: 30 }, { label: 'Group Name', key: 'group', width: 24 }, { label: 'City', key: 'city', width: 18 }, { label: 'State', key: 'state', width: 16 }, { label: 'Opening (₹, +Dr / −Cr)', key: 'opening', kind: 'money' }, { label: 'Closing (₹, +Dr / −Cr)', key: 'closing', kind: 'money' }] })} />
           </>
         }
       />
