@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { dbMessage } from '../db/client';
 import { announceChange, onRemoteChange, onWindowBack } from '../db/sync';
 import { setCustomerDirectory } from '../masters/partyDirectory';
+import { loadCompany } from '../pages/CompanyPage';
 import { loadERPState, loadMasters, type Masters } from '../db/load';
 import { useAccess } from '../auth/access';
 import type { ERPState, ProcessStage } from './types';
@@ -102,6 +103,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const loadedRef = useRef(0);
   const fetchAll = useCallback(async () => {
     const [state, masters] = await Promise.all([loadERPState(), loadMasters()]);
+    void loadCompany().catch(() => undefined); // the company block printed on the accounting PDFs
     setCustomerDirectory(masters.customerList); // printouts read the customer's address and GSTIN from here
     setData({ state, masters });
     loadedRef.current = Date.now();

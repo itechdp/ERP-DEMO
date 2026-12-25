@@ -8,7 +8,7 @@ import type { FyRange } from './fy';
 import { KIND_SOURCE, SOURCE_LABEL, TXN_TYPES, type Account, type Bill, type BillItem, type CashExchange, type Denomination, type Journal, type Voucher } from './types';
 
 /** form numbers of the accounting documents (working numbers, like the other F AC forms) */
-export const ACC_FORMS: Record<string, FormFormat> = {
+const ACC_FORMS_RAW: Record<string, FormFormat> = {
   voucher: { formNo: 'F AC 04', revision: '00 / 01.10.25' },
   journal: { formNo: 'F AC 05', revision: '00 / 01.10.25' },
   salesBill: { formNo: 'F AC 06', revision: '00 / 01.10.25' },
@@ -17,6 +17,8 @@ export const ACC_FORMS: Record<string, FormFormat> = {
   report: { formNo: 'F AC 09', revision: '00 / 01.10.25' },
   exchange: { formNo: 'F AC 10', revision: '00 / 01.10.25' },
 };
+
+export const ACC_FORMS: Record<string, FormFormat> = Object.fromEntries(Object.entries(ACC_FORMS_RAW).map(([k, f]) => [k, { ...f, company: true }]));
 
 const d = (iso?: string | null) => (iso ? dmy(iso) : '');
 const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, '-');
@@ -107,7 +109,7 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
     form: sales ? ACC_FORMS.salesBill : ACC_FORMS.purchaseBill,
     title: sales ? (b.billType === 'Job Work' ? 'Job Work Bill' : 'Sales Bill') : 'Purchase Bill',
     info: [
-      [`Bill No :- ${b.no}`, `Date :- ${d(b.date)}`, `Payment :- ${b.mode}`],
+      [`Bill No :- ${b.no}`, `Date :- ${d(b.date)}`],
       [`${sales ? 'Bill To' : 'Supplier'} :- ${party}`, `GSTIN :- ${account?.gstinNo ?? ''}`, `Ref / Reg. No :- ${b.refNo}`],
       ...(addr || b.dueDate ? [[addr ? `Address :- ${addr}` : '', b.dueDate ? `Due Date :- ${d(b.dueDate)} (${b.creditDays ?? 0} days)` : '']] : []),
     ],
@@ -126,6 +128,30 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
       },
     ],
     notes: [`Amount in words : ${amountInWords(b.total)}`],
+    invoice: {
+      title: sales ? (b.billType === 'Job Work' ? 'Job Work Invoice' : 'Tax Invoice') : 'Purchase Bill',
+      noLabel: sales ? 'Invoice No.' : 'Bill No.',
+      no: b.no,
+      dateLabel: sales ? 'Invoice Date' : 'Bill Date',
+      date: d(b.date),
+      placeOfSupply: account?.state || '',
+      extra: b.dueDate ? ['Due Date', `${d(b.dueDate)}${b.creditDays != null ? ` (${b.creditDays} days)` : ''}`] : undefined,
+      billTo: { label: sales ? 'BILL TO' : 'SUPPLIER', lines: [`${sales ? 'Customer' : 'Supplier'} Name: ${party}`, addr && `Address: ${addr}`, account?.gstinNo && `GSTIN: ${account.gstinNo}`].filter(Boolean) as string[] },
+      shipTo: sales && b.shipTo.trim() ? { label: 'SHIP TO', lines: [`Customer Name: ${party}`, addr && `Address: ${addr}`].filter(Boolean) as string[] } : undefined,
+      items: items.map((it) => ({ name: it.itemName, hsn: it.hsnCode, qty: it.qty, rate: it.rate, amount: it.taxable })),
+      totals: [
+        { label: 'Subtotal', value: round2(b.taxable) },
+        ...(() => {
+          const rates = [...new Set(items.map((i) => i.taxRate))];
+          const pct = (div: number) => (rates.length === 1 ? ` (${rates[0] / div}%)` : '');
+          return igst ? [{ label: `IGST${pct(1)}`, value: round2(b.tax) }] : [{ label: `CGST${pct(2)}`, value: round2(b.tax / 2) }, { label: `SGST${pct(2)}`, value: round2(b.tax - round2(b.tax / 2)) }];
+        })(),
+        ...(b.discount > 0 ? [{ label: 'Discount', value: -round2(b.discount) }] : []),
+      ],
+      grandTotal: round2(b.total),
+      words: amountInWords(b.total),
+      leftSign: sales ? 'Customer Signature' : 'Received By',
+    },
     checkedBy: user,
     reviewedBy: b.createdBy,
   };
@@ -157,6 +183,8 @@ export function exchangeSpec(e: CashExchange, names: Record<number, string>, use
 
 /** an account's ledger statement for a range */
 export function ledgerSpec(a: Account, st: LedgerStatement, range: FyRange, user: string): SheetSpec {
+  const addr = [a.area, a.city, a.state, a.pincode].filter(Boolean).join(', ');
+  const money2 = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const bal = (n: number) => {
     const { abs, type } = describeBalance(n);
     return `${abs.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${type}`;
@@ -167,28 +195,40 @@ export function ledgerSpec(a: Account, st: LedgerStatement, range: FyRange, user
     form: ACC_FORMS.ledger,
     title: 'Ledger Account',
     info: [
-      [`Account :- ${a.name}`, `Group :- ${a.group}`, `Period :- ${d(range.start)} to ${d(range.end)}`],
-      [`Address :- ${[a.area, a.city, a.state, a.pincode].filter(Boolean).join(', ')}`],
+      [`Party Name :- ${a.name}`, `GST No. :- ${a.gstinNo ?? ''}`, `Group :- ${a.group}`],
+      [`Address :- ${addr}`, `Ledger Period :- ${d(range.start)} to ${d(range.end)}`],
     ],
-    widths: [7, 12, 38, 16, 18, 14, 14, 18],
+    widths: [7, 12, 16, 36, 16, 18, 14, 14, 18],
     blocks: [
       {
-        headers: ['Sr. No.', 'Date', 'Particulars', 'Bill No.', 'Bank / Txn Ref', 'Debit (₹)', 'Credit (₹)', 'Balance (₹)'],
-        align: ['center', 'center', 'left', 'left', 'left', 'right', 'right', 'right'],
+        headers: ['Sr. No.', 'Date', 'Voucher No.', 'Particulars', 'Bill No.', 'Bank / Txn Ref', 'Debit (₹)', 'Credit (₹)', 'Balance (₹)'],
+        align: ['center', 'center', 'left', 'left', 'left', 'left', 'right', 'right', 'right'],
         rows: [
-          { cells: ['', d(range.start), 'Opening Balance', '', '', '', '', bal(st.opening)], bold: true },
-          ...st.rows.map((r, i) => ({ cells: [i + 1, d(r.date), `${r.particulars}${r.narration ? `\n${r.narration}` : ''}`, r.billNo ?? '', r.bankRef ?? '', r.debit || '', r.credit || '', bal(r.balance)] as SheetValue[] })),
-          { cells: ['', '', 'Total', '', '', st.totalDebit, st.totalCredit, ''], bold: true },
-          { cells: ['', d(range.end), 'Closing Balance', '', '', '', '', bal(st.closing)], bold: true },
+          { cells: ['', d(range.start), 'OB', 'Opening Balance', '', '', '', '', bal(st.opening)], bold: true },
+          ...st.rows.map((r, i) => ({ cells: [i + 1, d(r.date), r.voucherNo, `${r.particulars}${r.narration ? `\n${r.narration}` : ''}`, r.billNo ?? '', r.bankRef ?? '', r.debit || '', r.credit || '', bal(r.balance)] as SheetValue[] })),
+          { cells: ['', '', '', 'Total', '', '', st.totalDebit, st.totalCredit, ''], bold: true },
+          { cells: ['', d(range.end), '', 'Closing Balance', '', '', '', '', bal(st.closing)], bold: true },
         ],
       },
     ],
+    ledger: {
+      title: ['Sundry Debtors', 'Sundry Creditors'].includes(a.group) ? 'Party Ledger' : 'Ledger Account',
+      details: [['Party Name', a.name], ...(addr ? [['Address', addr] as [string, string]] : []), ...(a.gstinNo ? [['GST No.', a.gstinNo] as [string, string]] : []), ['Ledger Period', `${d(range.start)} to ${d(range.end)}`]],
+      rows: [
+        { date: d(range.start), vch: 'OB', particulars: 'Opening Balance', bill: '', bank: '', debit: 0, credit: 0, balance: bal(st.opening), bold: true },
+        ...st.rows.map((r) => ({ date: d(r.date), vch: r.voucherNo, particulars: `${r.particulars}${r.narration ? `\n${r.narration}` : ''}`, bill: r.billNo ?? '', bank: r.bankRef ?? '', debit: r.debit, credit: r.credit, balance: bal(r.balance) })),
+      ],
+      totalDebit: st.totalDebit,
+      totalCredit: st.totalCredit,
+      closing: bal(st.closing),
+      formula: `Opening ${bal(st.opening)} + Debit ${money2(st.totalDebit)} − Credit ${money2(st.totalCredit)} = Closing ${bal(st.closing)}`,
+    },
     checkedBy: user,
   };
 }
 
 /** a Credit Note / Debit Note: header details, the item / ledger lines with GST, totals, reason and remarks */
-export function noteSpec(v: Voucher, names: Record<number, string>, user: string): SheetSpec {
+export function noteSpec(v: Voucher, names: Record<number, string>, user: string, partyAccount?: Account): SheetSpec {
   const credit = v.kind === 'credit_note';
   const party = credit ? names[v.from] : names[v.to];
   const ledger = credit ? names[v.to] : names[v.from];
@@ -221,6 +261,35 @@ export function noteSpec(v: Voucher, names: Record<number, string>, user: string
       },
     ],
     notes: v.remarks ? [`Remarks :- ${v.remarks}`] : undefined,
+    invoice: {
+      title: `${credit ? 'Credit Note' : 'Debit Note'} ${v.noteEffect || 'Without Stock'}`,
+      noLabel: '',
+      no: v.no,
+      dateLabel: '',
+      date: d(v.date),
+      meta: [
+        [`${credit ? 'Credit Note' : 'Debit Note'} No.`, v.no],
+        [`${credit ? 'Credit Note' : 'Debit Note'} Dt.`, d(v.date)],
+        ['Original Bill No.', v.origInvoiceNo || v.billNo || ''],
+        ['Original Bill Dt.', v.origInvoiceDate ? d(v.origInvoiceDate) : ''],
+        ...(partyAccount?.state ? [['Place of Supply', partyAccount.state] as [string, string]] : []),
+      ],
+      taxCols: true,
+      reason: v.reason,
+      billTo: {
+        label: 'M/s.',
+        lines: [party ?? '', partyAccount && [partyAccount.area, partyAccount.city, partyAccount.state, partyAccount.pincode].filter(Boolean).join(', '), partyAccount?.gstinNo && `GSTIN No.: ${partyAccount.gstinNo}`].filter(Boolean) as string[],
+      },
+      items: v.noteItems.map((i) => ({ name: i.itemName, hsn: i.hsnCode, qty: i.qty, rate: i.rate, amount: i.taxable, taxRate: i.taxRate, tax: i.tax, net: i.total })),
+      totals: [
+        { label: 'Total Taxable', value: round2(v.taxable) },
+        ...(igst ? [{ label: 'IGST', value: round2(v.tax) }] : [{ label: 'CGST', value: half }, { label: 'SGST', value: round2(v.tax - half) }]),
+      ],
+      grandTotal: round2(v.amount),
+      gstWords: amountInWords(v.tax),
+      words: amountInWords(v.amount),
+      leftSign: 'Received By',
+    },
     checkedBy: user,
   };
 }

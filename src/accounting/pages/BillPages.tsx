@@ -149,7 +149,7 @@ export function BillList({ kind }: { kind: BillKind }) {
                               <Pencil size={16} />
                             </button>
                           )}
-                          <DocButtons compact build={(u) => printOf(r, u)} />
+                          <DocButtons compact letterhead={kind === 'sales'} build={(u) => printOf(r, u)} />
                           {write && (
                             <button className="icon-btn danger" title="Delete" onClick={() => setDel(r)}>
                               <Trash2 size={16} />
@@ -221,6 +221,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
   const [account, setAccount] = useState<number | null>(null);
   const [date, setDate] = useState(defaultVoucherDate(fy));
   const [refNo, setRefNo] = useState('');
+  const [shipOn, setShipOn] = useState(false); // the Ship To address is optional
   const [rows, setRows] = useState<Row[]>([emptyRow()]);
   const [discount, setDiscount] = useState('');
   const [creditDays, setCreditDays] = useState(id ? '' : String(DEFAULT_CREDIT_DAYS));
@@ -240,6 +241,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
         setAccount(record.account);
         setDate(record.date);
         setRefNo(record.refNo);
+        setShipOn(!!record.shipTo);
         setDiscount(record.discount ? String(record.discount) : '');
         setCreditDays(record.creditDays != null ? String(record.creditDays) : '');
         setRows(its.length ? its.map((i) => ({ key: `r${++seq}`, itemId: i.itemId, itemName: i.itemName, hsnCode: i.hsnCode, qty: String(i.qty), rate: String(i.rate), gstType: i.gstType, taxRate: String(i.taxRate) })) : [emptyRow()]);
@@ -313,7 +315,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
     if (rate != null) setRow(r.key, { rate }, true);
   };
 
-  const payload = () => ({ billType, mode: payMode, account: payMode === 'Debit' ? account : null, date, refNo, discount, creditDays: payMode === 'Debit' ? creditDays : '', items: rows.filter((r) => r.itemName.trim()).map((r) => ({ itemId: r.itemId, itemName: r.itemName.trim(), hsnCode: r.hsnCode, qty: r.qty, rate: r.rate, gstType: r.gstType, taxRate: r.taxRate })) });
+  const payload = () => ({ billType, shipTo: kind === 'sales' && shipOn ? 'Same as Bill To' : '', mode: payMode, account: payMode === 'Debit' ? account : null, date, refNo, discount, creditDays: payMode === 'Debit' ? creditDays : '', items: rows.filter((r) => r.itemName.trim()).map((r) => ({ itemId: r.itemId, itemName: r.itemName.trim(), hsnCode: r.hsnCode, qty: r.qty, rate: r.rate, gstType: r.gstType, taxRate: r.taxRate })) });
 
   const save = async () => {
     if (payMode === 'Debit' && !account) return toast({ kind: 'error', title: 'Please select an account for a Debit bill' });
@@ -354,7 +356,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
         subtitle={draft ? `Proposed from ${draft.sourceRef} (expected total ${inr(draft.amount)}) — check the items and tax, then save to approve.` : undefined}
         actions={
           <>
-            {isView && record && <DocButtons build={async (u) => billSpec(record, await fetchBillItems(record.id), accountObj, u)} />}
+            {isView && record && <DocButtons letterhead={kind === 'sales'} build={async (u) => billSpec(record, await fetchBillItems(record.id), accountObj, u)} />}
             <button className="btn" onClick={leave}>
               <ArrowLeft size={15} /> Back
             </button>
@@ -416,6 +418,14 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                         {!PRESET_DAYS.includes(creditDays.trim()) && (
                           <input className="input" style={{ marginTop: 6 }} type="number" min={0} step={1} placeholder="Number of days" value={creditDays} onChange={(e) => setCreditDays(e.target.value)} />
                         )}
+                      </Field>
+                    )}
+                    {kind === 'sales' && (
+                      <Field label="Ship To" hint={shipOn ? 'SHIP TO is printed next to BILL TO, with the customer\'s address.' : 'Off — the bill prints only BILL TO.'}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: isView ? 'default' : 'pointer' }}>
+                          <input type="checkbox" checked={shipOn} disabled={isView} onChange={(e) => setShipOn(e.target.checked)} />
+                          <span>Print Ship To address</span>
+                        </label>
                       </Field>
                     )}
                   </div>

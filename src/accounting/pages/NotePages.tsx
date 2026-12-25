@@ -164,7 +164,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
         title={`${isView ? 'View' : mode === 'edit' ? 'Edit' : 'Add'} ${title}`}
         actions={
           <>
-            {isView && record && <DocButtons build={(u) => noteSpec(record, names, u)} />}
+            {isView && record && <DocButtons build={(u) => noteSpec(record, names, u, accounts.find((a) => a.id === (credit ? record.from : record.to)))} />}
             <button className="btn" onClick={leave}>
               <ArrowLeft size={15} /> Back
             </button>

@@ -32,7 +32,42 @@ export const FORM_FORMATS = {
   qcRecord: { formNo: 'F QC 02', revision: '00 / 01.10.25' },
   workInstruction: { formNo: 'F PD 04', revision: '00 / 01.10.25' },
 } as const;
-export type FormFormat = { formNo: string; revision: string };
+export type FormFormat = { formNo: string; revision: string; /** accounting documents: the PDF carries the company heading */ company?: boolean };
+
+/** a ledger statement drawn like the client's Party Ledger sheet (debit red, credit green, totals and the closing formula) */
+export interface LedgerPrint {
+  title: string;
+  details: [string, string][];
+  rows: { date: string; vch: string; particulars: string; bill: string; bank: string; debit: number; credit: number; balance: string; bold?: boolean }[];
+  totalDebit: number;
+  totalCredit: number;
+  closing: string;
+  formula: string;
+}
+
+/** a Sales / Purchase Bill drawn as a TAX INVOICE on the PDF (the Excel sheet still comes from `blocks`) */
+export interface InvoiceData {
+  title: string;
+  noLabel: string;
+  no: string;
+  dateLabel: string;
+  date: string;
+  placeOfSupply?: string;
+  extra?: [string, string];
+  billTo: { label: string; lines: string[] };
+  shipTo?: { label: string; lines: string[] };
+  /** Credit / Debit Note: the head lines are these label → value pairs instead of the invoice no. / date */
+  meta?: [string, string][];
+  /** show HSN, Taxable, GST %, Tax and Net columns (notes) instead of Qty / Rate / Amount */
+  taxCols?: boolean;
+  reason?: string;
+  gstWords?: string;
+  items: { name: string; hsn?: string; qty: number; rate: number; amount: number; taxRate?: number; tax?: number; net?: number }[];
+  totals: { label: string; value: number }[];
+  grandTotal: number;
+  words: string;
+  leftSign: string;
+}
 
 export type SheetValue = string | number | null | undefined;
 export interface SheetRow {
@@ -64,6 +99,10 @@ export interface SheetSpec {
   layout?: 'po';
   /** a native Excel chart bound to two columns of one table (the Heat Treatment chart report: Time vs Temperature), placed under the last row */
   chart?: NativeChart;
+  /** Sales / Purchase Bill: the PDF is drawn as a tax invoice */
+  invoice?: InvoiceData;
+  /** an account's ledger: the PDF is drawn as a Party Ledger */
+  ledger?: LedgerPrint;
   /** pictures placed under the last row, left to right as given (the Heat Treatment chart report puts its chart here) */
   images?: { content: Blob; width: number; height: number }[];
   /** the signed-in user */

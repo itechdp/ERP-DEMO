@@ -46,7 +46,7 @@ export function ShortcutHost() {
   /** open a page, or say why not */
   const visit = (route: string) => {
     const { canRead: can, canManageAccess: admin } = allowRef.current;
-    const ok = ['settings', 'users', 'lists', 'units'].includes(route) ? admin : can(ROUTE_RESOURCE[route]);
+    const ok = route === 'settings' ? admin : can(ROUTE_RESOURCE[route]);
     if (!ok) return false;
     go(route);
     return true;

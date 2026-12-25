@@ -19,6 +19,7 @@ export type ResourceSection =
   | 'Die Management'
   | 'Reports & Masters'
   | 'Accounting'
+  | 'Settings'
   | 'SAP';
 
 export interface AppResourceDefinition {
@@ -530,6 +531,14 @@ const BASE_RESOURCES: AppResourceDefinition[] = [
     writable: false,
     defaultLevels: { accounts: 'read', qc: 'hidden', operator: 'hidden', viewer: 'hidden' },
   },
+  // ------------------------------------------------------------ Settings ---
+  // Users, Drop-down Lists, Units and Company Profile can be given to other roles here. Access Control itself stays with the Director / Plant Head.
+  ...([
+    ['settings_users', 'users', 'Users', 300],
+    ['settings_lists', 'lists', 'Drop-down Lists', 301],
+    ['settings_units', 'units', 'Units', 302],
+    ['settings_company', 'company', 'Company Profile', 303],
+  ] as const).map(([key, route, label, sort]): AppResourceDefinition => ({ key, route, label, section: 'Settings', sort, writable: true, defaultLevels: { plant_head: 'write', accounts: 'hidden', qc: 'hidden', operator: 'hidden', viewer: 'hidden', supervisor: 'hidden' } })),
 ];
 
 /**
@@ -596,6 +605,9 @@ export function getDefaultPageLevel(role: Role, key: string): Level {
 
   // Director always has full write (or read if page is view-only)
   if (role === 'director') return def.writable ? 'write' : 'read';
+
+  // Settings pages: nobody but the Director / Plant Head until they are given
+  if (def.section === 'Settings' && role !== 'plant_head') return 'hidden';
 
   // Viewer is always read-only
   if (role === 'viewer') return 'read';

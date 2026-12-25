@@ -42,7 +42,7 @@ const toVoucher = (r: Row): Voucher => ({
 const toBill = (r: Row): Bill => ({
   id: n(r.id), kind: s(r.kind) as BillKind, no: s(r.bill_no), date: s(r.bill_date), mode: s(r.payment_mode) as Bill['mode'], account: nOrNull(r.account_id), partyName: s(r.party_name),
   refNo: s(r.ref_no), taxable: n(r.taxable_amount), tax: n(r.tax_amount), discount: n(r.discount_amount), total: n(r.total_amount), creditDays: nOrNull(r.credit_days),
-  dueDate: s(r.due_date), billType: s(r.bill_type), createdBy: s(r.created_by), createdAt: s(r.created_at),
+  dueDate: s(r.due_date), billType: s(r.bill_type), shipTo: s(r.ship_to), createdBy: s(r.created_by), createdAt: s(r.created_at),
 });
 const toExchange = (r: Row): CashExchange => ({
   id: n(r.id), no: s(r.voucher_no), date: s(r.exchange_date), cashAccount: n(r.cash_account_id), amount: n(r.amount), given: denom(r.given_denomination),
@@ -257,6 +257,7 @@ export interface BillInput {
   discount: string;
   creditDays: string;
   billType?: 'Sales' | 'Job Work';
+  shipTo?: string;
   items: { itemId: number | null; itemName: string; hsnCode: string; qty: string; rate: string; gstType: 'CGST/SGST' | 'IGST'; taxRate: string }[];
 }
 export const saveBill = (kind: BillKind, id: number | null, b: BillInput, draftId?: number | null) =>
@@ -265,7 +266,7 @@ export const saveBill = (kind: BillKind, id: number | null, b: BillInput, draftI
       p_kind: kind,
       p_id: id,
       p: {
-        payment_mode: b.mode, account_id: b.account, bill_date: b.date || null, ref_no: b.refNo, discount: b.discount, credit_days: b.creditDays, bill_type: b.billType ?? 'Sales',
+        payment_mode: b.mode, account_id: b.account, bill_date: b.date || null, ref_no: b.refNo, discount: b.discount, credit_days: b.creditDays, bill_type: b.billType ?? 'Sales', ship_to: b.shipTo ?? '',
         items: b.items.map((i) => ({ item_id: i.itemId, item_name: i.itemName, hsn_code: i.hsnCode, qty: i.qty, rate: i.rate, gst_type: i.gstType, tax_rate: i.taxRate })),
       },
       p_draft_id: draftId ?? null,

@@ -8,6 +8,7 @@ import { printHtml } from '../components/printHtml';
 import { ROUTE_CARD_CSS } from '../components/routeCard';
 import { useStore } from '../store/StoreContext';
 import { dmy, esc, PO_UFLOW_CSS } from '../sales/print';
+import { ACC_PRINT_CSS, accHeadHtml, invoiceHtml, ledgerHtml } from './accPrint';
 import { downloadFormSheet, type SheetBlock, type SheetSpec, type SheetValue } from './xlsxSheet';
 
 // ---------------------------------------------------------------- PDF from the same description
@@ -49,7 +50,7 @@ function blockHtml(b: SheetBlock, widths: number[]) {
   <tbody>${b.rows.map((r) => `<tr class="${r.bold ? 'b' : ''}">${b.headers.map((_, i) => `<td style="text-align:${al(i, r.cells[i])};white-space:pre-line">${esc(money(r.cells[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
-export function specHtml(spec: SheetSpec) {
+export function specHtml(spec: SheetSpec, letterhead = false) {
   const info = (spec.info ?? [])
     .map((line) => {
       const parts = line.filter(Boolean);
@@ -64,17 +65,18 @@ export function specHtml(spec: SheetSpec) {
       return parts.length ? `<tr>${parts.map((p) => `<td colspan="${Math.floor(12 / parts.length)}">${cell(p)}</td>`).join('')}</tr>` : '';
     })
     .join('');
-  return `<div class="rc sd sp">
-  <table class="hd">
+  const acc = !!spec.form.company;
+  return `<div class="rc sd sp ${acc ? 'ac' : ''}">
+  ${acc ? `${accHeadHtml(letterhead)}<div class="ti">${esc(spec.title)}</div>` : `<table class="hd">
     <tr><td style="width:34%"><div class="brand"><img class="logo-img" src="/everest-logo.png" alt="Everest Auto Forge"/></div></td>
         <td class="ttl">${esc(spec.title.toUpperCase())}</td>
         <td class="fm" style="width:24%">Form No. : ${esc(spec.form.formNo)}<br/>Rev. No. &amp; Date : ${esc(spec.form.revision)}</td></tr>
-  </table>
+  </table>`}
   ${info ? `<table class="sp-info"><colgroup>${Array.from({ length: 12 }, () => '<col/>').join('')}</colgroup>${info}</table>` : ''}
   ${spec.blocks.map((b) => blockHtml(b, spec.widths)).join('')}
   ${(spec.notes ?? []).map((n) => `<div class="sp-note">${esc(n)}</div>`).join('')}
-  <table class="sp-sign" style="margin-top:10px"><tr><td>Checked By : ${esc(spec.checkedBy)}</td><td>Reviewed By : ${esc(spec.reviewedBy ?? '')}</td></tr></table>
-  <div class="sp-foot"><span>Everest Auto Forge Pvt. Ltd.</span><span>${esc(spec.title)} · printed ${dmy(new Date().toISOString())}</span></div>
+  <table class="sp-sign" style="margin-top:${acc ? 'auto' : '10px'}"><tr><td>Checked By : ${esc(spec.checkedBy)}</td><td>Reviewed By : ${esc(spec.reviewedBy ?? '')}</td></tr></table>
+  ${acc ? '' : `<div class="sp-foot"><span>Everest Auto Forge Pvt. Ltd.</span><span>${esc(spec.title)} · printed ${dmy(new Date().toISOString())}</span></div>`}
 </div>`;
 }
 
@@ -128,40 +130,85 @@ export function poSpecHtml(spec: SheetSpec) {
 </div>`;
 }
 
-export const printSpec = (spec: SheetSpec) =>
-  spec.layout === 'po' ? printHtml(spec.title, poSpecHtml(spec), PO_SPEC_CSS) : printHtml(spec.title, specHtml(spec), ROUTE_CARD_CSS + SPEC_CSS);
+/** `letterhead` (accounting documents): no company heading — the page is meant for the company's printed letterhead paper */
+export const printSpec = (spec: SheetSpec, letterhead = false) =>
+  spec.invoice ? printHtml(spec.title, invoiceHtml(spec, spec.invoice, letterhead), ACC_PRINT_CSS) : spec.ledger ? printHtml(spec.title, ledgerHtml(spec, spec.ledger, letterhead), ACC_PRINT_CSS) : spec.form.company ? printHtml(spec.title, specHtml(spec, letterhead), ROUTE_CARD_CSS + SPEC_CSS + ACC_PRINT_CSS) : spec.layout === 'po' ? printHtml(spec.title, poSpecHtml(spec), PO_SPEC_CSS) : printHtml(spec.title, specHtml(spec), ROUTE_CARD_CSS + SPEC_CSS);
 
 // ---------------------------------------------------------------- the buttons
 type Build = (user: string) => SheetSpec | Promise<SheetSpec>;
 
 /** Excel + PDF for one document. `compact` gives two small icons for a table row. */
-export function DocButtons({ build, compact = false, only }: { build: Build; compact?: boolean; only?: 'excel' | 'pdf' }) {
+export function DocButtons({ build, compact = false, only, letterhead = false }: { build: Build; compact?: boolean; only?: 'excel' | 'pdf'; /** accounting documents: pressing PDF asks "with the company heading, or for letterhead paper?" */ letterhead?: boolean }) {
   const { toast } = useStore();
   const [busy, setBusy] = useState(false);
-  const go = async (kind: 'excel' | 'pdf') => {
+  const [ask, setAsk] = useState<{ x: number; y: number } | null>(null);
+  const pdfBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!ask) return;
+    const close = () => setAsk(null);
+    const down = (e: MouseEvent) => !(e.target as HTMLElement).closest?.('.doc-menu') && !pdfBtn.current?.contains(e.target as Node) && close();
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('mousedown', down);
+    window.addEventListener('keydown', key);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('mousedown', down);
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [ask]);
+  const go = async (kind: 'excel' | 'pdf' | 'letterhead') => {
+    setAsk(null);
     if (busy) return; // a second push while it is being made does nothing
     setBusy(true);
     try {
       const spec = await build(currentUserName());
       if (kind === 'excel') await downloadFormSheet(spec);
-      else printSpec(spec);
+      else printSpec(spec, kind === 'letterhead');
     } catch (e) {
       toast({ kind: 'error', title: kind === 'excel' ? 'Could not create the Excel sheet' : 'Could not create the PDF', message: e instanceof Error ? e.message : String(e) });
     } finally {
       setBusy(false);
     }
   };
-  const btn = (kind: 'excel' | 'pdf') =>
-    compact ? (
-      <button key={kind} className="icon-btn" disabled={busy} title={kind === 'excel' ? 'Download Excel' : 'Download PDF'} aria-label={kind === 'excel' ? 'Download Excel' : 'Download PDF'} onClick={(e) => { e.stopPropagation(); void go(kind); }}>
-        {kind === 'excel' ? <FileSpreadsheet size={16} /> : <FileText size={16} />}
+  const press = (kind: 'excel' | 'pdf', e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (kind === 'pdf' && letterhead) {
+      const r = e.currentTarget.getBoundingClientRect();
+      setAsk(ask ? null : { x: Math.max(8, Math.min(window.innerWidth - 248, r.right - 240)), y: r.bottom + 4 });
+    } else void go(kind);
+  };
+  const btn = (kind: 'excel' | 'pdf') => {
+    const title = kind === 'excel' ? 'Download Excel' : 'Download PDF';
+    const ic = kind === 'excel' ? <FileSpreadsheet size={compact ? 16 : 15} /> : <FileText size={compact ? 16 : 15} />;
+    return compact ? (
+      <button key={kind} ref={kind === 'pdf' ? pdfBtn : undefined} className="icon-btn" disabled={busy} title={title} aria-label={title} aria-haspopup={kind === 'pdf' && letterhead ? 'menu' : undefined} onClick={(e) => press(kind, e)}>
+        {ic}
       </button>
     ) : (
-      <button key={kind} className="btn btn-subtle" disabled={busy} onClick={() => void go(kind)}>
-        {kind === 'excel' ? <FileSpreadsheet size={15} /> : <FileText size={15} />} {kind === 'excel' ? 'Excel' : 'PDF'}
+      <button key={kind} ref={kind === 'pdf' ? pdfBtn : undefined} className="btn btn-subtle" disabled={busy} title={title} aria-haspopup={kind === 'pdf' && letterhead ? 'menu' : undefined} onClick={(e) => press(kind, e)}>
+        {ic} {kind === 'excel' ? 'Excel' : 'PDF'}
       </button>
     );
-  return <>{(!only || only === 'excel') && btn('excel')}{(!only || only === 'pdf') && btn('pdf')}</>;
+  };
+  return (
+    <>
+      {(!only || only === 'excel') && btn('excel')}
+      {(!only || only === 'pdf') && btn('pdf')}
+      {ask && (
+        <div className="doc-menu" role="menu" style={{ left: ask.x, top: ask.y, width: 240 }}>
+          <button role="menuitem" className="doc-menu-item" onClick={() => void go('pdf')}>
+            <FileText size={15} /> With company heading
+          </button>
+          <button role="menuitem" className="doc-menu-item" onClick={() => void go('letterhead')}>
+            <FileText size={15} /> On letterhead paper
+          </button>
+        </div>
+      )}
+    </>
+  );
 }
 
 // ---------------------------------------------------------------- a table (a list page) as a document
@@ -216,8 +263,8 @@ export function listSpec(d: ListDoc, user: string): SheetSpec {
 }
 
 /** Excel + PDF of a list page (the rows as they are filtered on screen) */
-export function ListButtons({ doc, compact }: { doc: () => ListDoc; compact?: boolean }) {
-  return <DocButtons compact={compact} build={(u) => listSpec(doc(), u)} />;
+export function ListButtons({ doc, compact, letterhead }: { doc: () => ListDoc; compact?: boolean; letterhead?: boolean }) {
+  return <DocButtons compact={compact} letterhead={letterhead} build={(u) => listSpec(doc(), u)} />;
 }
 
 export interface DocChoice {

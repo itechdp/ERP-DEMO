@@ -142,7 +142,7 @@ export const SECTIONS: { id: string; title: string; icon: Icon; items: NavItem[]
   { id: 'sap', title: 'SAP', icon: GraduationCap, items: [{ route: 'sap', label: 'Training & SOP', icon: GraduationCap }] },
 ];
 
-export const SETTINGS_SECTION = { id: 'settings', title: 'Settings', icon: Settings, items: [{ route: 'settings', label: 'Access Control', icon: KeyRound }, { route: 'users', label: 'Users', icon: Users }, { route: 'lists', label: 'Drop-down Lists', icon: ListOrdered }, { route: 'units', label: 'Units', icon: Ruler }] as NavItem[] };
+export const SETTINGS_SECTION = { id: 'settings', title: 'Settings', icon: Settings, items: [{ route: 'settings', label: 'Access Control', icon: KeyRound }, { route: 'users', label: 'Users', icon: Users }, { route: 'lists', label: 'Drop-down Lists', icon: ListOrdered }, { route: 'units', label: 'Units', icon: Ruler }, { route: 'company', label: 'Company Profile', icon: Building2 }] as NavItem[] };
 /** every section of the menu, for the quick-go window (Ctrl+K) */
 export const NAV_SECTIONS = [...SECTIONS, SETTINGS_SECTION];
 
@@ -295,7 +295,7 @@ export function Layout({ route, children }: { route: string; children: ReactNode
           {[
             // pages that are Hidden for this role are not in the menu at all
             ...SECTIONS.map((sec) => ({ ...sec, items: visible(sec.items) })).filter((sec) => sec.items.length > 0),
-            ...(canManageAccess ? [SETTINGS_SECTION] : []),
+            ...(canManageAccess || SETTINGS_SECTION.items.some((n) => n.route !== 'settings' && canRead(ROUTE_RESOURCE[n.route])) ? [{ ...SETTINGS_SECTION, items: SETTINGS_SECTION.items.filter((n) => (n.route === 'settings' ? canManageAccess : canRead(ROUTE_RESOURCE[n.route]))) }] : []),
           ].map((sec) => {
             const isClosed = !mini && !openGroups[sec.id];
             return (

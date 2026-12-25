@@ -139,7 +139,7 @@ export function VoucherList({ kind }: { kind: VoucherKind }) {
                               <Pencil size={16} />
                             </button>
                           )}
-                          <DocButtons compact build={(u) => (r.kind === 'credit_note' || r.kind === 'debit_note' ? noteSpec(r, names, u) : voucherSpec(r, names, u, settledOf(r.id)))} />
+                          <DocButtons compact build={(u) => (r.kind === 'credit_note' || r.kind === 'debit_note' ? noteSpec(r, names, u, books?.accounts.find((a) => a.id === (r.kind === 'credit_note' ? r.from : r.to))) : voucherSpec(r, names, u, settledOf(r.id)))} />
                           {write && (
                             <button className="icon-btn danger" title="Delete" aria-label={`Delete ${r.no}`} onClick={() => setDel(r)}>
                               <Trash2 size={16} />

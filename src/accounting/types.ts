@@ -198,6 +198,7 @@ export interface Bill {
   dueDate: string;
   /** a Sales Bill can be a 'Job Work' bill (migration 117); '' / 'Sales' = normal */
   billType: string;
+  shipTo: string;
   createdBy: string;
   createdAt: string;
 }

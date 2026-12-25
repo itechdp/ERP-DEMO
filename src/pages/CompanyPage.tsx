@@ -1,0 +1,95 @@
+import { useEffect, useState } from 'react';
+import { Plus, Save, Trash2 } from 'lucide-react';
+import { dbMessage, supabase } from '../db/client';
+import { Field, PageHeader } from '../components/ui';
+import { useStore } from '../store/StoreContext';
+import { DEFAULT_COMPANY, getCompany, setCompany, type CompanyLine } from '../export/company';
+
+/** read the company profile into the printouts (called with the rest of the data; the defaults stay if migration 127 is not run yet) */
+export async function loadCompany() {
+  const { data } = await supabase.from('company_profile').select('name, lines').eq('id', 1).maybeSingle();
+  if (!data) return;
+  const lines = Array.isArray(data.lines) ? (data.lines as Record<string, unknown>[]).map((l) => ({ label: String(l.label ?? ''), value: String(l.value ?? '') })) : [];
+  setCompany({ name: String(data.name || DEFAULT_COMPANY.name), lines });
+}
+
+/** Settings → Company Profile: the name and lines printed under the logo on every accounting PDF. Director / Plant Head only. */
+export function CompanyPage() {
+  const { toast } = useStore();
+  const [name, setName] = useState(getCompany().name);
+  const [lines, setLines] = useState<CompanyLine[]>(getCompany().lines);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void loadCompany().then(() => {
+      setName(getCompany().name);
+      setLines(getCompany().lines);
+    });
+  }, []);
+  const set = (i: number, patch: Partial<CompanyLine>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
+  const save = async () => {
+    setBusy(true);
+    try {
+      const clean = lines.map((l) => ({ label: l.label.trim(), value: l.value.trim() })).filter((l) => l.value || l.label);
+      const { error } = await supabase.rpc('save_company_profile', { p_name: name, p_lines: clean });
+      if (error) throw error;
+      setCompany({ name: name.trim(), lines: clean });
+      setLines(clean);
+      toast({ kind: 'success', title: 'Company profile saved', message: 'It is printed on every accounting PDF.' });
+    } catch (e) {
+      toast({ kind: 'error', title: 'Could not save', message: dbMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const shown = lines.filter((l) => l.value.trim()).map((l) => (l.label.trim() ? `${l.label.trim()}: ${l.value.trim()}` : l.value.trim()));
+  return (
+    <>
+      <PageHeader eyebrow="Settings" title="Company Profile" subtitle="Printed under the logo at the top of every accounting PDF. Add, change or delete any line." />
+      <div className="card">
+        <div className="card-body form-page">
+          <div className="acct-stack">
+            <Field label="Company Name" required>
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <div>
+              <div className="acct-panel-h" style={{ justifyContent: 'space-between' }}>
+                <span>Lines</span>
+                <button type="button" className="btn btn-sm" onClick={() => setLines((ls) => [...ls, { label: '', value: '' }])}>
+                  <Plus size={14} /> Add line
+                </button>
+              </div>
+              <div style={{ display: 'grid', gap: 10 }}>
+                {lines.length === 0 && <div className="muted text-xs">No lines — only the company name is printed.</div>}
+                {lines.map((l, i) => (
+                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '180px minmax(0, 1fr) 40px', gap: 10, alignItems: 'center' }}>
+                    <input className="input" placeholder="Label (e.g. GSTIN) — optional" value={l.label} onChange={(e) => set(i, { label: e.target.value })} aria-label="Label" />
+                    <input className="input" placeholder={l.label ? l.label : 'Address, phone, anything…'} value={l.value} onChange={(e) => set(i, { value: e.target.value })} aria-label="Value" />
+                    <button type="button" className="icon-btn danger" title="Delete line" onClick={() => setLines((ls) => ls.filter((_, k) => k !== i))}>
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="acct-panel-h">How it prints</div>
+              <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 16, display: 'flex', alignItems: 'center', gap: 16 }}>
+                <img src="/everest-logo.png" alt="" style={{ height: 56 }} />
+                <div style={{ flex: 1, textAlign: 'center', lineHeight: 1.5 }}>
+                  <div style={{ fontSize: 20, fontWeight: 800 }}>{name || '—'}</div>
+                  {shown.map((t, i) => <div key={i} style={{ fontSize: 12 }}>{t}</div>)}
+                </div>
+                <div style={{ width: 56 }} />
+              </div>
+            </div>
+            <div>
+              <button className="btn btn-primary" disabled={busy || !name.trim()} onClick={() => void save()}>
+                <Save size={15} /> Save
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
