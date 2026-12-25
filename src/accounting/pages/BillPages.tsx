@@ -10,6 +10,7 @@ import { useStore } from '../../store/StoreContext';
 import { placeOf, billPaidMap, billSettle, billTotals, earliestDate, inr, lineExclTax, lineInclTax, lineTax, num, rateFromInclTax } from '../engine';
 import { addDays, dateOf, defaultVoucherDate, inFy, useFy } from '../fy';
 import { ACC_FORMS, billSpec } from '../print';
+import { ComboBox } from '../ComboBox';
 import { deleteEntry, deleteItem, fetchBillItems, fetchDraft, saveBill, saveDraftEdits, saveItem, useItems } from '../service';
 import type { Bill, BillKind, Draft, Item } from '../types';
 import { AccountPicker, nextAccNo, BooksGate, FyDateHint, FySelector, av, goBack, useAccBooks } from '../components';
@@ -297,6 +298,15 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
     if (!it) return setRow(key, { itemId: null, pick: '' });
     setRow(key, { itemId: it.id, pick: v, itemName: it.name, hsnCode: it.hsnCode, rate: String(cfg.rateOf(it)), taxRate: String(it.taxRate) });
   };
+  // one box: choose from the list, or type a new name; an exact match fills HSN / rate / tax
+  const typeItem = (key: string, text: string) => {
+    const it = itemList.find((i) => i.active && i.name === text);
+    if (it) return pickItem(key, `i:${it.id}`);
+    const pr = state.products.find((x) => x.name === text);
+    if (pr) return pickItem(key, `p:${pr.id}`);
+    setRow(key, { itemName: text, itemId: null, pick: '' });
+  };
+  const itemOptions = [...itemList.filter((i) => i.active).map((i) => ({ value: i.name })), ...state.products.map((p) => ({ value: p.name, sub: p.code }))];
   const setIncl = (r: Row, v: string) => {
     setInclDraft((d) => ({ ...d, [r.key]: v }));
     const rate = rateFromInclTax(v, r.qty, r.taxRate);
@@ -387,7 +397,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                       <FyDateHint date={date} />
                     </Field>
                     <Field label="Bill Number (Auto)">
-                      <div className="acct-auto" title="Given when you save"><b className="mono">{record ? record.no : nextAccNo((books?.bills ?? []).map((b) => b.no), kind === 'sales' ? 'SB-' : 'PB-', date)}</b></div>
+                      <div className="acct-auto" title="Given when you save"><b className="mono">{record ? record.no : nextAccNo((books?.bills ?? []).map((b) => b.no), kind === 'sales' ? (billType === 'Job Work' ? 'JB-' : 'SB-') : 'PB-', date)}</b></div>
                     </Field>
                     {payMode === 'Debit' && (
                       <Field label={kind === 'sales' ? 'Select Customer Account' : 'Select Supplier Account'} required hint={accountObj ? [accountObj.gstinNo && `GSTIN ${accountObj.gstinNo}`, [accountObj.city, accountObj.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || undefined : undefined}>
@@ -439,22 +449,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                           {rows.map((r) => (
                             <tr key={r.key}>
                               <td>
-                                <div style={{ display: 'grid', gap: 6 }}>
-                                  <select value={r.pick ?? (r.itemId ? `i:${r.itemId}` : '')} onChange={(e) => pickItem(r.key, e.target.value)} aria-label="Pick an item">
-                                    <option value="">Pick an item…</option>
-                                    {activeItems.length > 0 && (
-                                      <optgroup label="Bill Items">
-                                        {activeItems.map((i) => <option key={`i${i.id}`} value={`i:${i.id}`}>{i.name}</option>)}
-                                      </optgroup>
-                                    )}
-                                    {state.products.length > 0 && (
-                                      <optgroup label="Products (from the ERP)">
-                                        {state.products.map((p) => <option key={`p${p.id}`} value={`p:${p.id}`}>{p.name}{p.code ? ` — ${p.code}` : ''}</option>)}
-                                      </optgroup>
-                                    )}
-                                  </select>
-                                  <input value={r.itemName} onChange={(e) => setRow(r.key, { itemName: e.target.value, itemId: null, pick: '' })} aria-label="Item name" placeholder="Item name (or type a new one)" />
-                                </div>
+                                <ComboBox value={r.itemName} onChange={(t) => typeItem(r.key, t)} options={itemOptions} placeholder="Search or pick an item…" ariaLabel="Item" />
                               </td>
                               <td>
                                 <input style={{ width: 90 }} value={r.hsnCode} onChange={(e) => setRow(r.key, { hsnCode: e.target.value })} aria-label="HSN code" />

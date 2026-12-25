@@ -1,19 +1,17 @@
 // Credit Note · Debit Note form (Account Vouchers → Payments & Receipts). Voucher type (With / Without Stock), category (Debtors / Creditors),
 // party, original invoice, reason, item / ledger lines with GST, remarks. Saved as a voucher (migrations 119 + 121); the list is the normal voucher list.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { useAccess } from '../../auth/access';
 import { Confirm, Empty, Field, PageHeader, go } from '../../components/ui';
-import { fmtDate } from '../../components/format';
 import { DocButtons } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
-import { billTotals, inr, lineExclTax, lineInclTax, lineTax, openBills, round2 } from '../engine';
+import { billTotals, inr, lineExclTax, lineInclTax, lineTax, round2 } from '../engine';
 import { defaultVoucherDate, useFy } from '../fy';
 import { noteSpec } from '../print';
 import { DEFAULT_REASONS, deleteNoteReason, saveNoteReason, saveVoucher, useItems, useNoteReasons, type NoteReason } from '../service';
 import { NOTE_IMPACTS, type Account, type NoteImpact, type Voucher, type VoucherKind } from '../types';
 import { AccountPicker, BooksGate, FyDateHint, av, goBack, nextAccNo, useAccBooks } from '../components';
-import { BillPicker } from '../SettleBills';
 import { ComboBox } from '../ComboBox';
 
 const TAX_RATES = ['0', '5', '12', '18', '28'];
@@ -43,14 +41,12 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
   const [category, setCategory] = useState<'Debtors' | 'Creditors'>(credit ? 'Debtors' : 'Creditors');
   const [impact, setImpact] = useState<NoteImpact>(credit ? 'Decrease Sales' : 'Decrease Purchase');
   const [party, setParty] = useState<number | null>(null);
-  const [ledger, setLedger] = useState<number | null>(null);
   const [date, setDate] = useState(defaultVoucherDate(fy));
   const [invNo, setInvNo] = useState('');
   const [invDate, setInvDate] = useState('');
   const [reason, setReason] = useState('');
   const [remarks, setRemarks] = useState('');
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
-  const [bill, setBill] = useState<number | null>(null); // the bill this note is set against (lowers its pending amount)
   const [loaded, setLoaded] = useState(!id);
   const [busy, setBusy] = useState(false);
 
@@ -60,29 +56,25 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
     setCategory(record.noteCategory === 'Creditors' ? 'Creditors' : record.noteCategory === 'Debtors' ? 'Debtors' : credit ? 'Debtors' : 'Creditors');
     setImpact((NOTE_IMPACTS as readonly string[]).includes(record.noteImpact) ? (record.noteImpact as NoteImpact) : credit ? 'Decrease Sales' : 'Decrease Purchase');
     setParty(credit ? record.from : record.to);
-    setLedger(credit ? record.to : record.from);
     setDate(record.date);
     setInvNo(record.origInvoiceNo || record.billNo);
     setInvDate(record.origInvoiceDate);
     setReason(record.reason);
     setRemarks(record.remarks || record.narration);
     setLines(record.noteItems.length ? record.noteItems.map((i) => ({ key: `n${++seq}`, pick: '', itemName: i.itemName, hsnCode: i.hsnCode, qty: String(i.qty), rate: String(i.rate), gstType: i.gstType, taxRate: String(i.taxRate) })) : [emptyLine()]);
-    setBill(books.allocations.find((a) => a.voucherId === record.id)?.billId ?? null);
     setLoaded(true);
   }, [id, loaded, books, record, credit]);
 
   const accounts = books?.accounts ?? [];
   const partyGroup = category === 'Debtors' ? 'Sundry Debtors' : 'Sundry Creditors';
   const partyList = accounts.filter((a) => a.group === partyGroup);
-  const billKind = category === 'Debtors' ? 'sales' : 'purchase';
-  // a credit note to a debtor / a debit note to a creditor lowers what that bill still has pending
-  const settles = (credit && category === 'Debtors') || (!credit && category === 'Creditors');
-  const partyBills = useMemo(() => (books && party ? books.bills.filter((b) => b.kind === billKind && b.mode === 'Debit' && b.account === party) : []), [books, party, billKind]);
-  const unpaid = useMemo(() => (books && party && settles ? openBills(books, billKind, party, id ?? undefined) : []), [books, party, settles, billKind, id]);
+  // the other side of the note is found by itself: the Sales Account (Credit Note) or Purchase Account (Debit Note) — a "return" account first
+  const counterGroup = impact.includes('Sales') ? 'Sales Account' : 'Purchase Account';
+  const counters = accounts.filter((a) => a.group === counterGroup);
+  const counter = counters.find((a) => /return/i.test(a.name)) ?? counters[0];
+  const ledger = record ? (credit ? record.to : record.from) : counter?.id ?? null;
   const totals = billTotals(lines, 0);
   const igst = lines.some((l) => l.gstType === 'IGST');
-  const billPick = unpaid.find((x) => x.bill.id === bill);
-  const settledNow = billPick ? Math.min(totals.total, billPick.pending) : 0;
   const rateOf = (i: { sellRate: number; purchaseRate: number }) => (credit ? i.sellRate : i.purchaseRate);
   const activeItems = itemList.filter((i) => i.active);
   const setLine = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -107,27 +99,18 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
   const itemOptions = [...activeItems.map((i) => ({ value: i.name })), ...state.products.map((p) => ({ value: p.name, sub: p.code }))];
   const { reasons } = useNoteReasons();
   const reasonList = reasons.some((r) => r.active) ? reasons.filter((r) => r.active).map((r) => r.name) : DEFAULT_REASONS;
-  const pickInvoice = (v: string) => {
-    const b = partyBills.find((x) => x.id === Number(v));
-    setInvNo(b ? b.no : '');
-    setInvDate(b ? b.date : '');
-    // a bill still owing something is also the one this note lowers
-    if (b && settles && unpaid.some((x) => x.bill.id === b.id)) setBill(b.id);
-  };
-
   const changeCategory = (c: 'Debtors' | 'Creditors') => {
     if (c === category) return;
     setCategory(c);
     setParty(null);
-    setBill(null);
     setInvNo('');
     setInvDate('');
   };
 
   const save = async () => {
     if (!party) return toast({ kind: 'error', title: `Please select the ${category === 'Debtors' ? 'customer' : 'supplier'}` });
-    if (!ledger) return toast({ kind: 'error', title: 'Please select the ledger account' });
-    if (party === ledger) return toast({ kind: 'error', title: 'The party and the ledger account must be different' });
+    if (!ledger) return toast({ kind: 'error', title: `Add an account under the group “${counterGroup}” first`, message: 'The note needs a Sales / Purchase account to post against (Account Vouchers → Account).' });
+    if (party === ledger) return toast({ kind: 'error', title: 'The party and the posting account must be different' });
     if (!reason.trim()) return toast({ kind: 'error', title: 'Please give the reason for the note' });
     if (!lines.some((l) => l.itemName.trim())) return toast({ kind: 'error', title: 'Add at least one item or ledger detail' });
     if (!(totals.total > 0)) return toast({ kind: 'error', title: 'The total amount must be greater than 0' });
@@ -149,7 +132,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
           drawnOn: '',
           denomination: null,
           returnDenomination: null,
-          allocations: settles && billPick && settledNow > 0 ? [{ billId: billPick.bill.id, amount: settledNow }] : [],
+          allocations: [],
           note: { effect, category, impact, origInvoiceNo: invNo, origInvoiceDate: invDate, reason, remarks, items: lines.filter((l) => l.itemName.trim()).map(({ itemName, hsnCode, qty, rate, gstType, taxRate }) => ({ itemName, hsnCode, qty, rate, gstType, taxRate })) },
         },
         null,
@@ -218,22 +201,11 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                       <FyDateHint date={date} />
                     </Field>
                     <Field label={`${category === 'Debtors' ? 'Customer' : 'Supplier'} Name and Code`} required>
-                      <AccountPicker groups={[partyGroup]} accounts={partyList} value={party} onChange={(v) => { setParty(v); setBill(null); setInvNo(''); setInvDate(''); }} placeholder={`Select ${category === 'Debtors' ? 'customer' : 'supplier'}`} disabled={isView} emptyText={`No ${partyGroup} accounts — add one under Account Vouchers → Account`} />
-                    </Field>
-                    <Field label={credit ? 'Ledger (Sales Return / other)' : 'Ledger (Purchase Return / other)'} required hint={credit ? 'Debited — the account this credit goes against.' : 'Credited — the account this debit goes against.'}>
-                      <AccountPicker accounts={accounts} value={ledger} onChange={setLedger} placeholder={credit ? 'Select Sales Return account' : 'Select Purchase Return account'} exclude={party} disabled={isView} />
+                      <AccountPicker groups={[partyGroup]} accounts={partyList} value={party} onChange={(v) => { setParty(v); }} placeholder={`Select ${category === 'Debtors' ? 'customer' : 'supplier'}`} disabled={isView} emptyText={`No ${partyGroup} accounts — add one under Account Vouchers → Account`} />
                     </Field>
                   </div>
 
                   <div className="form-grid three">
-                    <Field label="Original Invoice" hint={party && partyBills.length === 0 ? `No ${billKind} bills for this account — type the reference below.` : undefined}>
-                      <select value={partyBills.find((b) => b.no === invNo)?.id ?? ''} onChange={(e) => pickInvoice(e.target.value)} disabled={isView || !party}>
-                        <option value="">{party ? 'Pick the original invoice…' : 'Select the party first'}</option>
-                        {partyBills.map((b) => (
-                          <option key={b.id} value={b.id}>{b.no} · {fmtDate(b.date)} · {inr(b.total)}</option>
-                        ))}
-                      </select>
-                    </Field>
                     <Field label="Original Invoice Reference">
                       <input className="input" placeholder="Invoice no." value={invNo} onChange={(e) => setInvNo(e.target.value)} />
                     </Field>
@@ -243,11 +215,6 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                     <Field label="Reason" required>
                       <ComboBox value={reason} onChange={setReason} options={reasonList.map((r) => ({ value: r }))} placeholder="Choose or type a reason" ariaLabel="Reason" footer={<button type="button" className="acct-pick-add" onMouseDown={(e) => e.preventDefault()} onClick={() => go(av('note-reasons'))}>Manage reasons in the master</button>} />
                     </Field>
-                    {settles && (
-                      <Field label="Lowers Bill" hint={billPick ? `${inr(settledNow)} of this note is set against ${billPick.bill.no} — ${inr(Math.max(billPick.pending - settledNow, 0))} will stay pending.` : 'Optional — pick the bill this note reduces.'}>
-                        <BillPicker options={unpaid} value={bill} onChange={setBill} paying={settledNow} disabled={isView || !party} emptyText={party ? 'No unpaid bills attached to this account' : 'Select the party account first'} />
-                      </Field>
-                    )}
                   </div>
 
                   <div>

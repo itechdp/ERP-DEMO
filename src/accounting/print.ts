@@ -40,7 +40,7 @@ export function voucherSpec(v: Voucher, names: Record<number, string>, user: str
         ? [`Debit Note To :- ${names[v.to] ?? ''}`, `Against Account :- ${names[v.from] ?? ''}`]
         : [`${receipt ? 'Received From' : v.kind === 'contra' ? 'Transfer From' : 'Paid From'} :- ${names[v.from] ?? ''}`, `${receipt ? 'Received Into' : v.kind === 'contra' ? 'Transfer To' : 'Paid To'} :- ${names[v.to] ?? ''}`],
   ];
-  if (bank) info.push([`Transaction Type :- ${v.txnType}`, `${TXN_TYPES.find((t) => t.value === v.txnType)?.numberLabel.replace(/\.$/, '') ?? 'Reference No'} :- ${v.chequeNo}`, v.kind === 'bank_receipt' ? `Drawn On :- ${v.drawnOn}` : '']);
+  if (bank) info.push([`Transaction Type :- ${v.txnType}`, `${TXN_TYPES.find((t) => t.value === v.txnType)?.numberLabel.replace(/\.$/, '') ?? 'Reference No'} :- ${v.chequeNo}`]);
   if ((receipt || v.kind === 'credit_note' || v.kind === 'debit_note') && v.billNo) info.push([`Bill No :- ${v.billNo}`]);
   if (settled.length) info.push([`Against Bills :- ${settled.map((x) => `${x.no} (₹${x.amount.toLocaleString('en-IN')})`).join(', ')}`]);
   const given = denomRows(v.denomination);

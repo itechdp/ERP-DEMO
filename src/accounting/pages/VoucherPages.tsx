@@ -84,7 +84,7 @@ export function VoucherList({ kind }: { kind: VoucherKind }) {
             <button className="btn btn-subtle" onClick={() => go(av())}>
               <ArrowLeft size={15} /> Vouchers
             </button>
-            <ListButtons doc={() => ({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ no: r.no, date: r.date, from: names[r.from], to: names[r.to], city: placeOf(books!, cfg.receipt ? r.from : r.to).city, state: placeOf(books!, cfg.receipt ? r.from : r.to).state, txn: r.txnType, effect: r.noteImpact, txnNo: r.chequeNo, bills: settledOf(r.id).map((x) => x.no).join(', ') || r.billNo, amount: r.amount })), cols: [{ label: 'Voucher No.', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'From Account', key: 'from', width: 26 }, { label: 'To Account', key: 'to', width: 26 }, ...(kind === 'contra' ? [] : [{ label: 'Party City', key: 'city', width: 18 }, { label: 'Party State', key: 'state', width: 16 }]), ...(cfg.bank ? [{ label: 'Transaction Type', key: 'txn', width: 16 }, { label: 'Cheque / UTR / Ref. No.', key: 'txnNo', width: 22 }] : []), ...(cfg.view === 'credit-note' || cfg.view === 'debit-note' ? [{ label: 'Effect', key: 'effect', width: 20 }] : []), ...(kind === 'contra' ? [] : [{ label: 'Against Bills', key: 'bills', width: 26 }]), { label: 'Amount (₹)', key: 'amount', kind: 'money' as const }], totals: ['amount'] })} />
+            <ListButtons doc={() => ({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => ({ no: r.no, date: r.date, from: names[r.from], to: names[r.to], city: placeOf(books!, cfg.receipt ? r.from : r.to).city, state: placeOf(books!, cfg.receipt ? r.from : r.to).state, txn: r.txnType, effect: r.noteImpact, txnNo: r.chequeNo, bills: settledOf(r.id).map((x) => x.no).join(', ') || r.billNo, amount: r.amount })), cols: [{ label: 'Voucher No.', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'From Account', key: 'from', width: 26 }, ...(kind === 'bank_receipt' ? [] : [{ label: 'To Account', key: 'to', width: 26 }]), ...(kind === 'contra' || kind === 'bank_receipt' ? [] : [{ label: 'Party City', key: 'city', width: 18 }, { label: 'Party State', key: 'state', width: 16 }]), ...(cfg.bank ? [{ label: 'Transaction Type', key: 'txn', width: 16 }, { label: 'Cheque / UTR / Ref. No.', key: 'txnNo', width: 22 }] : []), ...(cfg.view === 'credit-note' || cfg.view === 'debit-note' ? [{ label: 'Effect', key: 'effect', width: 20 }] : []), ...(kind === 'contra' ? [] : [{ label: 'Against Bills', key: 'bills', width: 26 }]), { label: 'Amount (₹)', key: 'amount', kind: 'money' as const }], totals: ['amount'] })} />
             {write && (
               <button className="btn btn-primary" onClick={() => go(av(cfg.view, { new: 1 }))}>
                 <Plus size={15} /> Add {cfg.title}
@@ -351,11 +351,6 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
                         {f.txnType && (
                           <Field label={TXN_TYPES.find((t) => t.value === f.txnType)?.numberLabel ?? 'Reference No.'}>
                             <input className="input" placeholder="Optional" value={f.chequeNo} onChange={(e) => set('chequeNo', e.target.value)} />
-                          </Field>
-                        )}
-                        {kind === 'bank_receipt' && (
-                          <Field label="Drawn On">
-                            <input className="input" placeholder="Bank name" value={f.drawnOn} onChange={(e) => set('drawnOn', e.target.value)} />
                           </Field>
                         )}
                       </>

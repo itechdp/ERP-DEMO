@@ -12,7 +12,7 @@ import { NoteForm, NoteReasonsPage } from './NotePages';
 import { BillForm, BillList, ItemsPage } from './BillPages';
 import { AccountForm, AccountsList } from './AccountPages';
 import { LedgerList, LedgerView } from './LedgerPages';
-import { BalanceSheet, DayBookList, DayBookView, ProfitLoss, ReceivablePayable, ReportHub } from './ReportPages';
+import { BalanceSheet, DayBookList, DayBookView, NotesReport, ProfitLoss, ReceivablePayable, ReportHub } from './ReportPages';
 
 const SECTIONS: { label: string; cards: HubCardDef[] }[] = [
   {
@@ -144,6 +144,8 @@ export function AccountingReportRouter({ query }: { query: URLSearchParams }) {
       return <ReceivablePayable which="receivable" />;
     case 'payable':
       return <ReceivablePayable which="payable" />;
+    case 'notes':
+      return <NotesReport />;
     case 'balance-sheet':
       return <BalanceSheet />;
     case 'profit-loss':
