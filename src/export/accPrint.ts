@@ -41,20 +41,20 @@ body{font-family:Arial,Helvetica,sans-serif;color:#1f2937;margin:0}
 .ac .sg div:last-child{align-items:flex-end;text-align:right}
 .ac .lt{width:100%;border-collapse:collapse;margin-top:6px}
 .ac .lt th{font-weight:700;font-size:12.5px;letter-spacing:.02em;color:#000;text-align:left;padding:10px 7px;border-bottom:1px solid #6b7280;white-space:nowrap}
-.ac .lt td{padding:12px 7px;border-bottom:1px solid #e5e7eb;vertical-align:top;font-size:12px;line-height:1.5}
+.ac .lt td{padding:12px 7px;border-bottom:1px solid #e5e7eb;vertical-align:top;font-size:12.5px;line-height:1.5}
 .ac .lt .nw{white-space:nowrap}
 .ac .lt .r{text-align:right;white-space:nowrap}
 .ac .lt tr.b td{font-weight:700}
 .ac .lt tr.tt td{font-weight:700;border-top:1.5px solid #6b7280;border-bottom:0}
 .ac .dr{color:#dc2626}.ac .cr{color:#16a34a}
-.ac .cl{text-align:right;font-size:14px;font-weight:700;color:#000;margin-top:14px}
+.ac .cl{text-align:right;font-size:15px;font-weight:700;color:#000;margin-top:14px}
 .ac .fm{text-align:right;font-size:11px;color:#4b5563;margin-top:3px}
 .ac .tg{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;font-size:13px;font-weight:700;margin:0 0 12px}
 .ac .tg b:last-child{text-align:right}
 .ac .tg .c{font-size:16px;letter-spacing:.02em;text-transform:uppercase}
 .ac .pt{width:100%;border-collapse:collapse;margin-top:6px;border:1px solid #000}
-.ac .pt th{font-weight:700;font-size:11px;color:#000;text-align:left;padding:7px 4px;border:1px solid #000;background:#fff;vertical-align:middle}
-.ac .pt td{font-size:11px;padding:7px 4px;border:1px solid #000;vertical-align:top}
+.ac .pt th{font-weight:700;font-size:12.5px;color:#000;text-align:left;padding:7px 4px;border:1px solid #000;background:#fff;vertical-align:middle}
+.ac .pt td{font-size:12.5px;padding:7px 4px;border:1px solid #000;vertical-align:top}
 .ac .pt .r{text-align:right;white-space:nowrap}
 .ac .pt .c{text-align:center}
 .ac .pt tr.tt td{font-weight:700}
@@ -70,7 +70,7 @@ body{font-family:Arial,Helvetica,sans-serif;color:#1f2937;margin:0}
 .ac .sl-ln{margin:0 0 14px;font-size:12.5px;line-height:1.5}
 .ac .sl-ln b{font-weight:700}
 .ac .sl-ln .fill{display:inline-block;min-width:190px;border-bottom:1px solid #6b7280;padding:0 6px 1px}
-.ac .sl-am{display:flex;justify-content:space-between;align-items:baseline;font-size:13px}
+.ac .sl-am{display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px}
 .ac .sl-am .t{font-weight:700}
 .ac .sl-sg{display:flex;justify-content:space-between;margin-top:auto;padding-top:16px;font-size:12.5px;page-break-inside:avoid}
 .ac .sl-sg div{min-width:30%;padding-top:48px}
@@ -94,6 +94,18 @@ body{font-family:Arial,Helvetica,sans-serif;color:#1f2937;margin:0}
 .ac .sv-sg .ln{border-top:1px solid #000;padding-top:4px;text-align:center}
 .ac .sl-ft{text-align:center;font-size:10px;color:#555;margin-top:12px}
 .ac .afoot{margin-top:14px;font-size:9.5px;color:#6b7280;display:flex;justify-content:space-between}
+/* ONE type scale for every accounting PDF: titles 16px, table headers 12.5px bold, everything else 12.5px — Arial, black */
+.ac.sp,.ac.sp .sp-tbl,.ac.sp .sp-info td,.ac.sp .sp-note{font-size:12.5px;color:#000}
+.ac.sp .sp-info .k{font-size:12.5px;font-weight:700;color:#000;text-transform:none;letter-spacing:0}
+.ac.sp .sp-info .v{font-size:12.5px;font-weight:400;color:#000}
+.ac.sp .sp-tbl th{font-size:12.5px;font-weight:700;color:#000;background:#fff;border-color:#000}
+.ac.sp .sp-tbl td{font-size:12.5px;border-color:#000}
+.ac.sp .sp-tbl tr.b td{background:#fff}
+.ac.sp .sp-h{font-size:12.5px;background:#fff;border-color:#000}
+.ac.sp .sp-note,.ac.sp .sp-sign td{border-color:#000;font-size:12.5px}
+.ac .ti,.ac .sl-t{font-size:16px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:#000}
+.ac .it th,.ac .lt th,.ac .pt th,.ac table.sv th,.ac.sp .sp-tbl th{font-size:12.5px;font-weight:700;color:#000}
+.ac .it td,.ac .lt td,.ac .pt td,.ac table.sv td{font-size:12.5px}
 `;
 
 /** logo + company lines + the rule under them */
