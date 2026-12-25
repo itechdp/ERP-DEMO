@@ -41,7 +41,7 @@ export function AccountingDashboardPage() {
       <BooksGate loading={loading && !books} error={error} reload={reload}>
         {d && (
           <>
-            <div className="kpis compact">
+            <div className="kpis k5 k7">
               <Kpi label="Total Revenue" value={inr(revenue, 0)} icon={IndianRupee} tone="blue" />
               <Kpi label="Total Expenses" value={inr(expenses, 0)} icon={TrendingDown} tone="red" />
               <Kpi label={net >= 0 ? 'Net Profit' : 'Net Loss'} value={inr(Math.abs(net), 0)} icon={TrendingUp} tone={net >= 0 ? 'green' : 'red'} onClick={() => go(ar('profit-loss'))} />
@@ -202,7 +202,7 @@ export function AccountingDashboardPage() {
               </div>
             </div>
 
-            <div className="kpis compact">
+            <div className="kpis k5 k7">
               <Kpi label="Cash Collection" value={inr(d.cashCollection, 0)} icon={Banknote} tone="blue" />
               <Kpi label="Bank Collection" value={inr(d.bankCollection, 0)} icon={Landmark} tone="violet" />
               <Kpi label="Payable" value={inr(d.payable, 0)} icon={TrendingDown} tone="amber" onClick={() => go(ar('payable'))} />
