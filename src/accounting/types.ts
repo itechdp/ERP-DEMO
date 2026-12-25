@@ -263,8 +263,8 @@ export interface BillAllocation {
 export type SourceType = 'sales_bill' | 'purchase_bill' | 'bank_receipt' | 'bank_payment' | 'cash_receipt' | 'cash_payment' | 'journal_voucher' | 'contra_entry' | 'credit_note' | 'debit_note';
 
 export const SOURCE_LABEL: Record<SourceType, string> = {
-  sales_bill: 'Sales Bill',
-  purchase_bill: 'Purchase Bill',
+  sales_bill: 'Sales',
+  purchase_bill: 'Purchase',
   bank_receipt: 'Bank Receipt',
   bank_payment: 'Bank Payment',
   cash_receipt: 'Cash Receipt',
@@ -359,8 +359,8 @@ export const DRAFT_TYPE_LABEL: Record<DraftVoucherType, string> = {
   cash_receipt: 'Cash Receipt',
   bank_payment: 'Bank Payment',
   cash_payment: 'Cash Payment',
-  sales_bill: 'Sales Bill',
-  purchase_bill: 'Purchase Bill',
+  sales_bill: 'Sales',
+  purchase_bill: 'Purchase',
 };
 
 export const DRAFT_SOURCE_LABEL: Record<Draft['sourceType'], string> = {

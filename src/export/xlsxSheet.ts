@@ -42,7 +42,11 @@ export interface LedgerPrint {
   totalDebit: number;
   totalCredit: number;
   closing: string;
-  formula: string;
+  /** the closing balance sits on the smaller side so both sides tally */
+  closingDebit: number;
+  closingCredit: number;
+  grandTotal: number;
+  closingDate: string;
 }
 
 /** a Bank Receipt / Bank Payment drawn as a voucher slip: key-value block, filled lines, amount in words, signatures */
@@ -93,6 +97,8 @@ export type SheetValue = string | number | null | undefined;
 export interface SheetRow {
   cells: SheetValue[];
   bold?: boolean;
+  /** text colour of single cells, by column index (e.g. the green closing balance) */
+  colors?: Record<number, string>;
 }
 export interface SheetBlock {
   heading?: string;
@@ -248,7 +254,7 @@ export async function downloadFormSheet(spec: SheetSpec) {
         b.headers.flatMap((_, i) => {
           const align = b.align?.[i] ?? (typeof r.cells[i] === 'number' ? 'right' : 'left');
           const isNum = typeof r.cells[i] === 'number';
-          return fill([val(r.cells[i], { columnSpan: spans[i], align, wrap: true, ...(align === 'center' ? {} : { indent: 1 }), ...(isNum && decimals[i] ? { format: '#,##0.00' } : {}), ...(r.bold ? { fontWeight: 'bold' } : {}), ...LINE })], i);
+          return fill([val(r.cells[i], { columnSpan: spans[i], align, wrap: true, ...(align === 'center' ? {} : { indent: 1 }), ...(isNum && decimals[i] ? { format: '#,##0.00' } : {}), ...(r.bold ? { fontWeight: 'bold' } : {}), ...(r.colors?.[i] ? { color: r.colors[i] } : {}), ...LINE })], i);
         }),
         Math.max(22, 16 * Math.max(...r.cells.map((c, i) => (i < spans.length ? linesOf(c, i) : 1))) + 8),
       );

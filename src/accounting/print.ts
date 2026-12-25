@@ -70,9 +70,27 @@ export function voucherSpec(v: Voucher, names: Record<number, string>, user: str
       ...(back.length ? [noteBlock(receipt ? 'Change Given Back' : 'Change Received Back', back)] : []),
     ],
     notes: [],
-    ...(v.kind === 'bank_receipt' || v.kind === 'bank_payment'
+    ...(v.kind === 'bank_receipt' || v.kind === 'bank_payment' || v.kind === 'cash_receipt' || v.kind === 'cash_payment' || v.kind === 'contra'
       ? (() => {
-          const inM = v.kind === 'bank_receipt';
+          if (v.kind === 'contra') {
+            const money = `₹ ${round2(v.amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            return {
+              slip: {
+                title: 'CONTRA VOUCHER',
+                no: v.no,
+                ref: v.refNo,
+                date: d(v.date),
+                party: `${names[v.from] ?? ''} → ${names[v.to] ?? ''}`,
+                details: [`Transfer From: ${names[v.from] ?? ''}`, `Transfer To: ${names[v.to] ?? ''}`, v.txnType && v.chequeNo ? `${v.txnType} No.: ${v.chequeNo}` : ''],
+                amount: money,
+                words: `INR ${amountInWords(v.amount).replace(/\s*Rupees\s+Only$/i, '').toUpperCase()} ONLY`,
+                narration: v.narration,
+                footer: 'Computer Generated Voucher',
+              },
+            };
+          }
+          const inM = receipt;
+          const cashV = !bank;
           const bankName = names[inM ? v.to : v.from] ?? '';
           const partyName = party ?? '';
           const cheque = v.txnType === 'Cheque';
@@ -80,17 +98,19 @@ export function voucherSpec(v: Voucher, names: Record<number, string>, user: str
           const money = `₹ ${round2(v.amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
           return {
             slip: {
-              title: inM ? 'BANK RECEIPT VOUCHER' : 'BANK PAYMENT VOUCHER',
+              title: `${cashV ? 'CASH' : 'BANK'} ${inM ? 'RECEIPT' : 'PAYMENT'} VOUCHER`,
               no: v.no,
-              ref: v.chequeNo,
+              ref: cashV ? v.refNo : v.chequeNo,
               date: d(v.date),
               party: partyName,
-              details: [
-                `${inM ? 'To' : 'By'}: ${bankName}${v.txnType ? ` (${v.txnType})` : ''}`,
-                v.chequeDate ? `${cheque ? 'Cheque' : 'Ref'} Date: ${d(v.chequeDate)}` : '',
-                bankName ? `Bank Name: ${bankName}` : '',
-                ref ? `Against Bill: ${ref}` : '',
-              ],
+              details: cashV
+                ? [`${inM ? 'To' : 'By'}: ${bankName} (Cash)`, ref ? `Against Bill: ${ref}` : '']
+                : [
+                    `${inM ? 'To' : 'By'}: ${bankName}${v.txnType ? ` (${v.txnType})` : ''}`,
+                    v.chequeDate ? `${cheque ? 'Cheque' : 'Ref'} Date: ${d(v.chequeDate)}` : '',
+                    bankName ? `Bank Name: ${bankName}` : '',
+                    ref ? `Against Bill: ${ref}` : '',
+                  ],
               amount: money,
               words: `INR ${amountInWords(v.amount).replace(/\s*Rupees\s+Only$/i, '').toUpperCase()} ONLY`,
               narration: v.narration,
@@ -137,7 +157,7 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
     filename: safe(b.no),
     sheet: b.no,
     form: sales ? ACC_FORMS.salesBill : ACC_FORMS.purchaseBill,
-    title: sales ? (b.billType === 'Job Work' ? 'Job Work Bill' : 'Sales Bill') : 'Purchase Bill',
+    title: sales ? (b.billType === 'Job Work' ? 'Job Work' : 'Sales') : 'Purchase',
     info: [
       [`Bill No :- ${b.no}`, `Date :- ${d(b.date)}`],
       [`${sales ? 'Bill To' : 'Supplier'} :- ${party}`, `GSTIN :- ${account?.gstinNo ?? ''}`, `Ref / Reg. No :- ${b.refNo}`],
@@ -159,7 +179,7 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
     ],
     notes: [`Amount in words : ${amountInWords(b.total)}`],
     invoice: {
-      title: sales ? (b.billType === 'Job Work' ? 'Job Work Invoice' : 'Tax Invoice') : 'Purchase Bill',
+      title: sales ? (b.billType === 'Job Work' ? 'Job Work Invoice' : 'Tax Invoice') : 'Purchase',
       noLabel: 'Invoice No.',
       no: b.no,
       dateLabel: 'Invoice Date',
@@ -215,11 +235,16 @@ export function exchangeSpec(e: CashExchange, names: Record<number, string>, use
 /** an account's ledger statement for a range */
 export function ledgerSpec(a: Account, st: LedgerStatement, range: FyRange, user: string): SheetSpec {
   const addr = [a.area, a.city, a.state, a.pincode].filter(Boolean).join(', ');
-  const money2 = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const bal = (n: number) => {
     const { abs, type } = describeBalance(n);
     return `${abs.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${type}`;
   };
+  // both sides including the opening balance; the closing balance goes on the smaller side so the two sides tally (Grand Total)
+  const sideDr = round2(st.totalDebit + Math.max(st.opening, 0));
+  const sideCr = round2(st.totalCredit + Math.max(-st.opening, 0));
+  const closeDr = round2(Math.max(sideCr - sideDr, 0));
+  const closeCr = round2(Math.max(sideDr - sideCr, 0));
+  const grand = round2(Math.max(sideDr, sideCr));
   return {
     filename: safe(`Ledger-${a.name}`),
     sheet: 'Ledger',
@@ -237,8 +262,10 @@ export function ledgerSpec(a: Account, st: LedgerStatement, range: FyRange, user
         rows: [
           { cells: ['', d(range.start), 'OB', 'Opening Balance', '', '', '', '', bal(st.opening)], bold: true },
           ...st.rows.map((r, i) => ({ cells: [i + 1, d(r.date), r.voucherNo, `${r.particulars}${r.narration ? `\n${r.narration}` : ''}`, r.billNo ?? '', r.bankRef ?? '', r.debit || '', r.credit || '', bal(r.balance)] as SheetValue[] })),
-          { cells: ['', '', '', 'Total', '', '', st.totalDebit, st.totalCredit, ''], bold: true },
-          { cells: ['', d(range.end), '', 'Closing Balance', '', '', '', '', bal(st.closing)], bold: true },
+          { cells: ['', '', '', '', '', '', '', '', ''] },
+          { cells: ['', '', '', '', '', 'Total', sideDr, sideCr, ''], bold: true },
+          { cells: ['', '', '', '', '', 'Closing Balance', closeDr || '', closeCr || '', ''], bold: true, colors: { 6: '#dc2626', 7: '#1e6b3a' } },
+          { cells: ['', '', '', '', '', 'Grand Total', grand, grand, ''], bold: true },
         ],
       },
     ],
@@ -249,10 +276,13 @@ export function ledgerSpec(a: Account, st: LedgerStatement, range: FyRange, user
         { date: d(range.start), vch: 'OB', particulars: 'Opening Balance', bill: '', bank: '', debit: 0, credit: 0, balance: bal(st.opening), bold: true },
         ...st.rows.map((r) => ({ date: d(r.date), vch: r.voucherNo, particulars: `${r.particulars}${r.narration ? `\n${r.narration}` : ''}`, bill: r.billNo ?? '', bank: r.bankRef ?? '', debit: r.debit, credit: r.credit, balance: bal(r.balance) })),
       ],
-      totalDebit: st.totalDebit,
-      totalCredit: st.totalCredit,
+      totalDebit: sideDr,
+      totalCredit: sideCr,
       closing: bal(st.closing),
-      formula: `Opening ${bal(st.opening)} + Debit ${money2(st.totalDebit)} − Credit ${money2(st.totalCredit)} = Closing ${bal(st.closing)}`,
+      closingDebit: closeDr,
+      closingCredit: closeCr,
+      grandTotal: grand,
+      closingDate: d(range.end),
     },
     checkedBy: user,
   };

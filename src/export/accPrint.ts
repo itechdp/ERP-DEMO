@@ -46,7 +46,7 @@ body{font-family:Arial,Helvetica,sans-serif;color:#1f2937;margin:0}
 .ac .lt .r{text-align:right;white-space:nowrap}
 .ac .lt tr.b td{font-weight:700}
 .ac .lt tr.tt td{font-weight:700;border-top:1.5px solid #6b7280;border-bottom:0}
-.ac .dr{color:#dc2626}.ac .cr{color:#16a34a}
+.ac .dr{color:#dc2626}.ac .cr{color:#1e6b3a}
 .ac .cl{text-align:right;font-size:15px;font-weight:700;color:#000;margin-top:14px}
 .ac .fm{text-align:right;font-size:11px;color:#4b5563;margin-top:3px}
 .ac .tg{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;font-size:13px;font-weight:700;margin:0 0 12px}
@@ -222,7 +222,7 @@ export function slipHtml(sl: SlipPrint, letterhead = false): string {
 }
 
 export function ledgerHtml(spec: SheetSpec, lg: LedgerPrint, letterhead = false): string {
-  const num = (n: number) => (n ? n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—');
+  const num = (n: number) => (n ? n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
   const side = (b: string) => (/ Dr$/.test(b) ? 'dr' : / Cr$/.test(b) ? 'cr' : '');
   const showBill = lg.rows.some((r) => r.bill);
   const showBank = lg.rows.some((r) => r.bank);
@@ -232,11 +232,11 @@ export function ledgerHtml(spec: SheetSpec, lg: LedgerPrint, letterhead = false)
   <div class="ti">${esc(lg.title)}</div>
   <div>${lg.details.map(([k, v]) => `<div style="margin:0 0 9px;font-size:12.5px"><b>${esc(k)}:</b> ${esc(v)}</div>`).join('')}</div>
   <div class="thin"></div>
-  <table class="lt"><thead><tr><th>Date</th><th>Vch. No.</th><th>Particulars</th>${showBill ? '<th>Bill No.</th>' : ''}${showBank ? '<th>Bank / Txn Ref</th>' : ''}<th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th></tr></thead>
+  <table class="lt"><thead><tr><th>Date</th><th>Vch. No.</th><th>Particulars</th>${showBill ? '<th>Bill No.</th>' : ''}${showBank ? '<th>Bank / Txn Ref</th>' : ''}<th class="r">Debit (₹)</th><th class="r">Credit (₹)</th><th class="r">Balance (₹)</th></tr></thead>
   <tbody>${lg.rows.map((r) => `<tr class="${r.bold ? 'b' : ''}"><td class="nw">${esc(r.date)}</td><td class="nw">${esc(r.vch)}</td><td style="white-space:pre-line">${esc(r.particulars)}</td>${showBill ? `<td class="nw">${esc(r.bill)}</td>` : ''}${showBank ? `<td class="nw">${esc(r.bank)}</td>` : ''}<td class="r ${r.debit ? 'dr' : ''}">${num(r.debit)}</td><td class="r ${r.credit ? 'cr' : ''}">${num(r.credit)}</td><td class="r ${side(r.balance)}">${esc(r.balance)}</td></tr>`).join('')}
-  <tr class="tt"><td colspan="${span}">Total</td><td class="r dr">${num(lg.totalDebit)}</td><td class="r cr">${num(lg.totalCredit)}</td><td></td></tr></tbody></table>
-  <div class="cl">Closing Balance: <span class="${side(lg.closing)}">${esc(lg.closing)}</span></div>
-  <div class="fm">${esc(lg.formula)}</div>
+  <tr class="tt"><td colspan="${span}">Total</td><td class="r">${num(lg.totalDebit)}</td><td class="r">${num(lg.totalCredit)}</td><td></td></tr>
+  <tr class="tt"><td class="nw">${esc(lg.closingDate)}</td><td colspan="${span - 1}">Closing Balance</td><td class="r dr">${num(lg.closingDebit)}</td><td class="r cr">${num(lg.closingCredit)}</td><td class="r ${side(lg.closing)}">${esc(lg.closing)}</td></tr>
+  <tr class="tt"><td colspan="${span}">Grand Total</td><td class="r">${num(lg.grandTotal)}</td><td class="r">${num(lg.grandTotal)}</td><td></td></tr></tbody></table>
   <div class="thin"></div>
   <div class="sg"><div><span></span><span>Prepared By: ${esc(spec.checkedBy)}</span></div><div><span class="fo">For ${esc(getCompany().name)}</span><span>Authorised Signatory</span></div></div>
 </div>`;

@@ -228,7 +228,7 @@ export function ledgerEntries(books: Books, accountId: number): LedgerEntry[] {
     if (b.mode !== 'Debit' || b.account !== accountId) continue;
     const sales = b.kind === 'sales';
     out.push({
-      date: dateOf(b.date, b.createdAt), particulars: `${sales ? 'Sales' : 'Purchase'} Bill ${b.no}`, narration: '', refNo: b.refNo,
+      date: dateOf(b.date, b.createdAt), particulars: `${sales ? 'Sales' : 'Purchase'} ${b.no}`, narration: '', refNo: b.refNo,
       debit: sales ? b.total : 0, credit: sales ? 0 : b.total, sourceType: sales ? 'sales_bill' : 'purchase_bill', sourceId: b.id, voucherNo: b.no, billNo: b.no,
     });
   }
@@ -325,7 +325,7 @@ export function dayBookEntries(books: Books): DayBookEntry[] {
     const sales = b.kind === 'sales';
     const party = (b.account != null ? names[b.account] : '') || b.partyName || '—';
     out.push({
-      date: dateOf(b.date, b.createdAt), voucherType: sales ? 'Sales Bill' : 'Purchase Bill', voucherNo: b.no,
+      date: dateOf(b.date, b.createdAt), voucherType: sales ? 'Sales' : 'Purchase', voucherNo: b.no,
       debitLabel: sales ? party : 'Purchase', creditLabel: sales ? 'Sales' : party, amount: b.total, sourceType: sales ? 'sales_bill' : 'purchase_bill', sourceId: b.id,
     });
   }
