@@ -60,7 +60,7 @@ export function DayBookList() {
           <>
             <FySelector earliest={books ? earliestDate(books) : null} />
             {backToReports}
-            <ListButtons doc={() => ({ filename: 'Day Book', title: 'Day Book Summary', form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: shown, cols: [{ label: 'Date', key: 'date', kind: 'date' }, { label: 'Transactions', key: 'count', kind: 'num' }, { label: 'Total (₹)', key: 'total', kind: 'money' }], totals: ['count', 'total'] })} />
+            <ListButtons doc={() => ({ filename: 'Day Book', title: 'Day Book Summary', form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: shown, cols: [{ label: 'Date', key: 'date', kind: 'date' }, { label: 'Voucher No.', key: 'vouchers', width: 40 }, { label: 'Transactions', key: 'count', kind: 'num' }, { label: 'Total (₹)', key: 'total', kind: 'money' }], totals: ['count', 'total'] })} />
           </>
         }
       />
@@ -85,6 +85,7 @@ export function DayBookList() {
                 <thead>
                   <tr>
                     <th>Date</th>
+                    <th>Voucher No.</th>
                     <th className="r">Transactions</th>
                     <th className="r">Total Debit</th>
                     <th />
@@ -94,6 +95,7 @@ export function DayBookList() {
                   {pg.rows.map((d) => (
                     <tr key={d.date} className="row-click" onClick={() => go(ar('day-book', { date: d.date }))}>
                       <td className="strong nowrap">{fmtDate(d.date)}</td>
+                      <td className="acct-no">{d.vouchers}</td>
                       <td className="r num">{d.count}</td>
                       <td className="r num strong nowrap">{inr(d.total)}</td>
                       <td className="muted">

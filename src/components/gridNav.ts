@@ -4,28 +4,47 @@
 
 const own = (el: HTMLInputElement) => el.hasAttribute('list') || el.getAttribute('role') === 'combobox' || el.hasAttribute('aria-autocomplete') || el.readOnly || el.disabled;
 
+const BOX = 'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]):not([type="date"]):not([type="time"]):not([type="datetime-local"]), select, button.acct-pick-trigger';
+const kinds = (el: HTMLElement) => el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el.classList.contains('acct-pick-trigger');
 function boxesOf(cell: HTMLElement): HTMLInputElement[] {
-  return [...cell.querySelectorAll<HTMLInputElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]):not([type="date"]):not([type="time"]):not([type="datetime-local"])')].filter((b) => b.offsetParent !== null);
+  return [...cell.querySelectorAll<HTMLInputElement>(BOX)].filter((b) => b.offsetParent !== null);
+}
+
+/** accounting forms: ↑ / ↓ move from one field to the next / previous field of the form (header boxes, pickers, drop-downs) */
+function formStep(input: HTMLElement, down: boolean): boolean {
+  if (!/account-vouchers|accounting-report/.test(window.location.hash)) return false;
+  const root = input.closest('.card, form') ?? document.body;
+  const all = [...root.querySelectorAll<HTMLElement>(BOX)].filter((b) => b.offsetParent !== null && !(b as HTMLInputElement).disabled && !(b as HTMLInputElement).readOnly && !(b instanceof HTMLInputElement && own(b) && b.getAttribute('role') === 'combobox'));
+  const at = all.indexOf(input);
+  const next = all[at + (down ? 1 : -1)];
+  if (at < 0 || !next) return false;
+  next.focus();
+  (next as HTMLInputElement).select?.();
+  return true;
 }
 
 export function enableGridNav() {
   document.addEventListener('keydown', (e) => {
     if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const input = e.target as HTMLElement | null;
-    if (!(input instanceof HTMLInputElement) || own(input)) return;
+    if (!input || !kinds(input) || (input instanceof HTMLInputElement && own(input))) return;
+    if (input instanceof HTMLInputElement && (input.type === 'date' || input.type === 'time' || input.type === 'datetime-local' || input.type === 'checkbox' || input.type === 'radio')) return;
     const cell = input.closest('td');
     const row = cell?.parentElement;
-    if (!cell || !row || row.parentElement?.tagName !== 'TBODY') return;
+    if (!cell || !row || row.parentElement?.tagName !== 'TBODY') {
+      if (formStep(input, e.key === 'ArrowDown')) e.preventDefault();
+      return;
+    }
     const col = [...row.children].indexOf(cell);
     const inCell = boxesOf(cell);
-    const nth = inCell.indexOf(input);
+    const nth = inCell.indexOf(input as HTMLInputElement);
     // the nearest row above / below that has a box in the same column
     let sib = (e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling) as HTMLElement | null;
     while (sib) {
       const target = sib.children[col] as HTMLElement | undefined;
       const boxes = target ? boxesOf(target) : [];
       const box = boxes[Math.min(nth, boxes.length - 1)];
-      if (box && !own(box)) {
+      if (box && !(box instanceof HTMLInputElement && own(box))) {
         e.preventDefault();
         box.focus();
         box.select?.();
@@ -34,6 +53,6 @@ export function enableGridNav() {
       sib = (e.key === 'ArrowDown' ? sib.nextElementSibling : sib.previousElementSibling) as HTMLElement | null;
     }
     // at the first / last row: the arrow does nothing (it would otherwise change the number)
-    if (input.type === 'number') e.preventDefault();
+    if (input instanceof HTMLInputElement && input.type === 'number') e.preventDefault();
   });
 }

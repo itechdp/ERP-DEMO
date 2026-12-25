@@ -2,7 +2,7 @@
 // and the TAX INVOICE layout for Sales / Purchase Bills.
 import { esc } from '../sales/print';
 import { getCompany } from './company';
-import type { InvoiceData, LedgerPrint, SheetSpec } from './xlsxSheet';
+import type { InvoiceData, LedgerPrint, SheetSpec, SlipPrint } from './xlsxSheet';
 
 export const ACC_PRINT_CSS = `
 @page{size:A4;margin:0}
@@ -49,6 +49,50 @@ body{font-family:Arial,Helvetica,sans-serif;color:#1f2937;margin:0}
 .ac .dr{color:#dc2626}.ac .cr{color:#16a34a}
 .ac .cl{text-align:right;font-size:14px;font-weight:700;color:#000;margin-top:14px}
 .ac .fm{text-align:right;font-size:11px;color:#4b5563;margin-top:3px}
+.ac .tg{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;font-size:13px;font-weight:700;margin:0 0 12px}
+.ac .tg b:last-child{text-align:right}
+.ac .tg .c{font-size:16px;letter-spacing:.02em;text-transform:uppercase}
+.ac .pt{width:100%;border-collapse:collapse;margin-top:6px;border:1px solid #000}
+.ac .pt th{font-weight:700;font-size:11px;color:#000;text-align:left;padding:7px 4px;border:1px solid #000;background:#fff;vertical-align:middle}
+.ac .pt td{font-size:11px;padding:7px 4px;border:1px solid #000;vertical-align:top}
+.ac .pt .r{text-align:right;white-space:nowrap}
+.ac .pt .c{text-align:center}
+.ac .pt tr.tt td{font-weight:700}
+.ac .bot{display:grid;grid-template-columns:1fr 38%;gap:16px;margin-top:8px}
+.ac .terms{font-size:11.5px;margin-top:10px}
+.ac .terms div{margin:3px 0}
+.ac .sl-t{text-align:center;font-size:15px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;margin:0}
+.ac .sl-b{text-align:center;margin:6px 0 16px}
+.ac .sl-b span{display:inline-block;border:1px solid #6b7280;border-radius:99px;padding:2px 12px;font-size:10px;font-weight:700;letter-spacing:.06em}
+.ac .sl-top{display:grid;grid-template-columns:1fr 1fr;gap:14px 24px}
+.ac .sl-top .k{font-weight:700;font-size:12.5px}
+.ac .sl-top .v{font-size:12.5px;margin-top:4px;min-height:16px}
+.ac .sl-ln{margin:0 0 14px;font-size:12.5px;line-height:1.5}
+.ac .sl-ln b{font-weight:700}
+.ac .sl-ln .fill{display:inline-block;min-width:190px;border-bottom:1px solid #6b7280;padding:0 6px 1px}
+.ac .sl-am{display:flex;justify-content:space-between;align-items:baseline;font-size:13px}
+.ac .sl-am .t{font-weight:700}
+.ac .sl-sg{display:flex;justify-content:space-between;margin-top:auto;padding-top:16px;font-size:12.5px;page-break-inside:avoid}
+.ac .sl-sg div{min-width:30%;padding-top:48px}
+.ac .sl-sg div:last-child{text-align:right}
+.ac .sv-top{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;font-size:12.5px;margin-bottom:14px}
+.ac .sv-top div:nth-child(even){text-align:right}
+.ac .sv-top .g,.ac .sv .g,.ac .sv-sg .g{color:#555;margin-right:22px}
+.ac table.sv{width:100%;border-collapse:collapse;border:1px solid #000;font-size:12.5px}
+.ac table.sv th{text-align:left;padding:7px 10px;border-bottom:1px solid #000;font-weight:700}
+.ac table.sv th.r,.ac table.sv td.r{text-align:right;border-left:1px solid #000}
+.ac table.sv td{vertical-align:top;padding:10px}
+.ac table.sv td.pb{height:95mm;position:relative}
+.ac .sv .pn{font-weight:700;font-size:13.5px;margin-bottom:4px}
+.ac .sv .pd{font-size:11.5px;color:#444;margin:2px 0}
+.ac .sv .pw{position:absolute;left:10px;bottom:12px}
+.ac .sv-n{margin-top:10px;font-size:12.5px}
+.ac .sv-sg{margin-top:auto;display:flex;justify-content:space-between;align-items:flex-end;font-size:12.5px;padding-top:20px}
+.ac .sv-sg .g{font-size:10.5px;margin:0}
+.ac .sv-sg .r{text-align:right;min-width:42%}
+.ac .sv-sg .fo{font-weight:700;margin-bottom:40px}
+.ac .sv-sg .ln{border-top:1px solid #000;padding-top:4px;text-align:center}
+.ac .sl-ft{text-align:center;font-size:10px;color:#555;margin-top:12px}
 .ac .afoot{margin-top:14px;font-size:9.5px;color:#6b7280;display:flex;justify-content:space-between}
 `;
 
@@ -65,9 +109,11 @@ export function accHeadHtml(letterhead = false): string {
 }
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const num2 = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qty = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 3 });
 
 export function invoiceHtml(_spec: SheetSpec, inv: InvoiceData, letterhead = false): string {
+  if (inv.purchase) return purchaseHtml(inv, letterhead);
   const party = (p: { label: string; lines: string[] }) => `<div><div class="h">${esc(p.label)}</div>${p.lines.map((l) => `<div class="ln">${esc(l)}</div>`).join('')}</div>`;
   const meta = inv.meta
     ? inv.meta.map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join('')
@@ -98,7 +144,68 @@ export function invoiceHtml(_spec: SheetSpec, inv: InvoiceData, letterhead = fal
   ${inv.gstWords ? `<div class="words"><b>Total GST:</b> ${esc(inv.gstWords)}</div>` : ''}
   <div class="words"><b>${inv.taxCols ? 'Bill Amount' : 'Amount in Words'}:</b> ${esc(inv.words)}</div>
   <div class="thin"></div>
+  ${inv.terms?.length ? `<div class="terms"><b>Terms &amp; Condition :</b>${inv.terms.map((t, i) => `<div>${i + 1}. ${esc(t)}</div>`).join('')}</div>` : ''}
   <div class="sg"><div><span></span><span>${esc(inv.leftSign)}</span></div><div><span class="fo">For ${esc(getCompany().name)}</span><span>Authorised Signatory</span></div></div>
+</div>`;
+}
+
+/** a one-row header has no rowspan */
+const headRows = (single: boolean, html: string) => (single ? html.replace(/rowspan="2"/g, 'rowspan="1"') : html);
+
+function purchaseHtml(inv: InvoiceData, letterhead: boolean): string {
+  const pu = inv.purchase!;
+  const withQty = pu.showQty !== false;
+  const single = pu.taxMode === 'single';
+  const taxCells = (i: { tax?: number; central?: number; state?: number }) => (single ? `<td class="r">${num2(i.tax ?? 0)}</td>` : `<td class="r">${num2(i.central ?? 0)}</td>${pu.igst ? '' : `<td class="r">${num2(i.state ?? 0)}</td>`}`);
+  const party = (p: { label: string; lines: string[] }) => `<div><div class="h">${esc(p.label)}</div>${p.lines.map((l) => `<div class="ln">${esc(l)}</div>`).join('')}</div>`;
+  const sum = (k: 'amount' | 'net' | 'central' | 'state') => inv.items.reduce((t, i) => t + (k === 'amount' ? i.amount : (i[k] ?? 0)), 0);
+  const body = inv.items
+    .map((i, k) => `<tr><td class="c">${k + 1}</td><td>${esc(i.name)}</td><td>${esc(i.hsn ?? '')}</td>${withQty ? `<td class="r">${qty(i.qty)}</td><td class="r">${num2(i.rate)}</td><td class="r">${i.disc ? num2(i.disc) : ''}</td>` : ''}<td class="r">${num2(i.amount)}</td><td class="r">${i.taxRate ?? 0}</td>${taxCells(i)}<td class="r">${num2(i.net ?? i.amount)}</td></tr>`)
+    .join('');
+  // a note: the party on the left, the note's own numbers in a box on the right (like the client's Credit / Debit Note sheet); a bill: the numbers on a line above
+  const top = inv.meta
+    ? `<div class="thin"></div><div class="parties">${party(inv.billTo)}<div style="border-left:1px solid #9ca3af;padding-left:14px">${inv.meta.map(([k, v]) => `<div class="ln"><b>${esc(k)}</b> : ${esc(v)}</div>`).join('')}${inv.reason ? `<div class="ln" style="margin-top:6px"><b>Reason For</b> : ${esc(inv.reason)}</div>` : ''}</div></div>`
+    : `<div class="meta">${[`<div><b>${esc(inv.noLabel)}:</b> ${esc(inv.no)}</div>`, inv.placeOfSupply ? `<div><b>Place of Supply:</b> ${esc(inv.placeOfSupply)}</div>` : '<div></div>', `<div><b>${esc(inv.dateLabel)}:</b> ${esc(inv.date)}</div>`, inv.extra ? `<div><b>${esc(inv.extra[0])}:</b> ${esc(inv.extra[1])}</div>` : ''].join('')}</div><div class="thin"></div><div class="parties">${party(inv.billTo)}<div></div></div>`;
+  return `<div class="ac">
+  ${accHeadHtml(letterhead)}
+  <div class="tg"><b>${esc(pu.tags[0])}</b><b class="c">${esc(inv.title)}</b><b>${esc(pu.tags[1])}</b></div>
+  ${top}
+  <div class="thin"></div>
+  <table class="pt"><thead>${headRows(single, `    <tr><th rowspan="2" style="width:4%">Sr.</th><th rowspan="2">${esc(pu.nameHead ?? 'Product Name')}</th><th rowspan="2" style="width:9%">HSN/SAC Code</th>${withQty ? '<th rowspan="2" class="r" style="width:8%">Qty</th><th rowspan="2" class="r" style="width:9%">Rate</th><th rowspan="2" class="r" style="width:6%">Disc</th>' : ''}<th rowspan="2" class="r" style="width:11%">Taxable Amount</th><th rowspan="2" class="r" style="width:6%">GST %</th>${single ? '<th rowspan="2" class="r" style="width:13%">Tax Amount</th>' : `<th colspan="${pu.igst ? 1 : 2}" class="c">Tax Amount</th>`}<th rowspan="2" class="r" style="width:11%">Net Amount</th></tr>
+    ${single ? '' : `<tr><th class="r" style="width:9%">${pu.igst ? 'Integrated' : 'Central'}</th>${pu.igst ? '' : '<th class="r" style="width:9%">State/UT</th>'}</tr>`}
+`)}
+  </thead>
+  <tbody>${body}
+    <tr class="tt"><td colspan="${withQty ? 3 : 2}">${pu.companyGstin ? `GSTIN No.: ${esc(pu.companyGstin)}` : ''}</td><td colspan="${withQty ? 3 : 1}" class="r">Total</td><td class="r">${num2(sum('amount'))}</td><td></td>${single ? `<td class="r">${num2(inv.items.reduce((t, i) => t + (i.tax ?? 0), 0))}</td>` : `<td class="r">${num2(sum('central'))}</td>${pu.igst ? '' : `<td class="r">${num2(sum('state'))}</td>`}`}<td class="r">${num2(sum('net'))}</td></tr>
+  </tbody></table>
+  <div class="bot">
+    <div>
+      <div class="words"><b>Total GST:</b> <i>${esc(inv.gstWords ?? '')}</i></div>
+      <div class="words" style="margin-top:12px"><b>Bill Amount:</b> <i>${esc(inv.words)}</i></div>
+    </div>
+    <div>
+      ${(() => { const dc = inv.totals.find((t) => t.label === 'Discount'); return dc ? `<div class="tot" style="width:100%"><div><span>Discount:</span><span>${num2(dc.value)}</span></div></div>` : ''; })()}
+      ${pu.roundOff ? `<div class="tot" style="width:100%"><div><span>Round Off:</span><span>${num2(pu.roundOff)}</span></div></div>` : ''}
+      <div class="gt" style="border-top:1px solid #9ca3af"><span>Grand Total:</span><span>${inr(inv.grandTotal)}</span></div>
+    </div>
+  </div>
+  <div class="thin"></div>
+  <div class="terms"><b>Terms &amp; Condition :</b>${pu.terms.map((t, i) => `<div>${i + 1}. ${esc(t)}</div>`).join('')}${pu.noteText ? `<div style="margin-top:8px"><b>Note :</b> ${esc(pu.noteText)}</div>` : ''}</div>
+  <div class="sg"><div><span></span><span>${esc(inv.leftSign)}</span></div><div><span class="fo">For ${esc(getCompany().name)}</span><span>Authorised Signatory</span></div></div>
+</div>`;
+}
+
+export function slipHtml(sl: SlipPrint, letterhead = false): string {
+  return `<div class="ac" style="border:1px solid #000;min-height:292mm">
+  ${accHeadHtml(letterhead)}
+  <div class="sl-t" style="margin:10px 0 14px">${esc(sl.title)}</div>
+  <div class="sv-top"><div><span class="g">No.</span><b>${esc(sl.no)}</b></div><div><span class="g">Dated</span><b>${esc(sl.date)}</b></div>
+  <div><span class="g">Ref.</span>${esc(sl.ref)}</div><div></div></div>
+  <table class="sv"><thead><tr><th>Particulars</th><th class="r" style="width:24%">Amount</th></tr></thead>
+  <tbody><tr><td class="pb"><div class="pn">${esc(sl.party)}</div>${sl.details.filter(Boolean).map((x) => `<div class="pd">${esc(x)}</div>`).join('')}
+  <div class="pw"><div class="g">Amount (in words) :</div><b>${esc(sl.words)}</b></div></td><td class="r"><b>${esc(sl.amount)}</b></td></tr></tbody></table>
+  ${sl.narration ? `<div class="sv-n"><b>Narration:</b> ${esc(sl.narration)}</div>` : ''}
+  <div class="sv-sg"><div class="g">${esc(sl.footer ?? '')}</div><div class="r"><div class="fo">for ${esc(getCompany().name)}</div><div class="ln">Authorised Signatory</div></div></div>
 </div>`;
 }
 

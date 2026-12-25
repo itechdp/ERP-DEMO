@@ -8,7 +8,7 @@ import { printHtml } from '../components/printHtml';
 import { ROUTE_CARD_CSS } from '../components/routeCard';
 import { useStore } from '../store/StoreContext';
 import { dmy, esc, PO_UFLOW_CSS } from '../sales/print';
-import { ACC_PRINT_CSS, accHeadHtml, invoiceHtml, ledgerHtml } from './accPrint';
+import { ACC_PRINT_CSS, accHeadHtml, invoiceHtml, ledgerHtml, slipHtml } from './accPrint';
 import { downloadFormSheet, type SheetBlock, type SheetSpec, type SheetValue } from './xlsxSheet';
 
 // ---------------------------------------------------------------- PDF from the same description
@@ -132,7 +132,7 @@ export function poSpecHtml(spec: SheetSpec) {
 
 /** `letterhead` (accounting documents): no company heading — the page is meant for the company's printed letterhead paper */
 export const printSpec = (spec: SheetSpec, letterhead = false) =>
-  spec.invoice ? printHtml(spec.title, invoiceHtml(spec, spec.invoice, letterhead), ACC_PRINT_CSS) : spec.ledger ? printHtml(spec.title, ledgerHtml(spec, spec.ledger, letterhead), ACC_PRINT_CSS) : spec.form.company ? printHtml(spec.title, specHtml(spec, letterhead), ROUTE_CARD_CSS + SPEC_CSS + ACC_PRINT_CSS) : spec.layout === 'po' ? printHtml(spec.title, poSpecHtml(spec), PO_SPEC_CSS) : printHtml(spec.title, specHtml(spec), ROUTE_CARD_CSS + SPEC_CSS);
+  spec.invoice ? printHtml(spec.title, invoiceHtml(spec, spec.invoice, letterhead), ACC_PRINT_CSS) : spec.ledger ? printHtml(spec.title, ledgerHtml(spec, spec.ledger, letterhead), ACC_PRINT_CSS) : spec.slip ? printHtml(spec.title, slipHtml(spec.slip, letterhead), ACC_PRINT_CSS) : spec.form.company ? printHtml(spec.title, specHtml(spec, letterhead), ROUTE_CARD_CSS + SPEC_CSS + ACC_PRINT_CSS) : spec.layout === 'po' ? printHtml(spec.title, poSpecHtml(spec), PO_SPEC_CSS) : printHtml(spec.title, specHtml(spec), ROUTE_CARD_CSS + SPEC_CSS);
 
 // ---------------------------------------------------------------- the buttons
 type Build = (user: string) => SheetSpec | Promise<SheetSpec>;

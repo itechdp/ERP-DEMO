@@ -45,6 +45,22 @@ export interface LedgerPrint {
   formula: string;
 }
 
+/** a Bank Receipt / Bank Payment drawn as a voucher slip: key-value block, filled lines, amount in words, signatures */
+export interface SlipPrint {
+  title: string;
+  no: string;
+  ref: string;
+  date: string;
+  /** the party, in bold at the top of the Particulars box */
+  party: string;
+  /** small grey lines under the party (bank, mode, cheque date …) */
+  details: string[];
+  amount: string;
+  words: string;
+  narration: string;
+  footer?: string;
+}
+
 /** a Sales / Purchase Bill drawn as a TAX INVOICE on the PDF (the Excel sheet still comes from `blocks`) */
 export interface InvoiceData {
   title: string;
@@ -61,8 +77,12 @@ export interface InvoiceData {
   /** show HSN, Taxable, GST %, Tax and Net columns (notes) instead of Qty / Rate / Amount */
   taxCols?: boolean;
   reason?: string;
+  /** Terms & Condition lines printed above the signatures (the bill layout; the purchase layout carries its own) */
+  terms?: string[];
   gstWords?: string;
-  items: { name: string; hsn?: string; qty: number; rate: number; amount: number; taxRate?: number; tax?: number; net?: number }[];
+  /** Purchase Bill: the full purchase-bill table (Product, HSN, Qty, Rate, Disc, Taxable, GST %, Central / State tax, Net), the total row, round off and the terms */
+  purchase?: { tags: [string, string]; companyGstin: string; igst: boolean; roundOff: number; terms: string[]; /** false = no Qty / Rate / Disc columns (a note without stock) */ showQty?: boolean; /** 'single' = one Tax Amount column (the Purchase Bill form keeps only the tax per line); default = Central + State/UT, or one Integrated column */ taxMode?: 'single'; nameHead?: string; /** the Note box (credit note remarks); none when empty */ noteText?: string };
+  items: { name: string; hsn?: string; qty: number; rate: number; amount: number; taxRate?: number; tax?: number; net?: number; disc?: number; central?: number; state?: number }[];
   totals: { label: string; value: number }[];
   grandTotal: number;
   words: string;
@@ -103,6 +123,8 @@ export interface SheetSpec {
   invoice?: InvoiceData;
   /** an account's ledger: the PDF is drawn as a Party Ledger */
   ledger?: LedgerPrint;
+  /** Bank Receipt / Bank Payment: the PDF is drawn as a voucher slip */
+  slip?: SlipPrint;
   /** pictures placed under the last row, left to right as given (the Heat Treatment chart report puts its chart here) */
   images?: { content: Blob; width: number; height: number }[];
   /** the signed-in user */

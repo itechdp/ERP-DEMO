@@ -349,10 +349,11 @@ export function dayBookEntries(books: Books): DayBookEntry[] {
 
 /** the Day Book's list of dates: how many transactions and the total of each day in the range, newest first */
 export function dayBookDays(entries: DayBookEntry[], range: FyRange) {
-  const by = new Map<string, { date: string; count: number; total: number }>();
+  const by = new Map<string, { date: string; count: number; total: number; vouchers: string }>();
   for (const e of entries) {
     if (!inFy(e.date, range)) continue;
-    const d = by.get(e.date) ?? { date: e.date, count: 0, total: 0 };
+    const d = by.get(e.date) ?? { date: e.date, count: 0, total: 0, vouchers: '' };
+    d.vouchers = d.vouchers ? `${d.vouchers}, ${e.voucherNo}` : e.voucherNo;
     d.count++;
     d.total = round2(d.total + e.amount);
     by.set(e.date, d);
