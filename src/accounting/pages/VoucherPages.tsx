@@ -375,7 +375,7 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
                       <div className="acct-panel-h">
                         <span>{cfg.receipt ? 'Sales Bills' : 'Purchase Bills'} to settle</span>
                       </div>
-                      <BillSettlement options={isView ? unpaid.filter((x) => split.has(x.bill.id)) : unpaid} amount={amountNum} paid={split} onToggle={toggleBill} disabled={isView} emptyText={!party ? 'Select the party account to see its bills.' : isView ? 'Not settled against any bill.' : 'No unpaid bills attached to this account.'} />
+                      <BillSettlement options={isView ? unpaid.filter((x) => split.has(x.bill.id)) : unpaid} amount={amountNum} paid={split} onToggle={toggleBill} onAuto={() => setChoice({ first: [], skip: [] })} disabled={isView} emptyText={!party ? 'Select the party account to see its bills.' : isView ? 'Not settled against any bill.' : 'No unpaid bills attached to this account.'} />
                     </div>
                   )}
 

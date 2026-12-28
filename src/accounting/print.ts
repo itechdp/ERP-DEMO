@@ -271,7 +271,7 @@ export function ledgerSpec(a: Account, st: LedgerStatement, range: FyRange, user
         headers: ['Sr. No.', 'Date', 'Voucher No.', 'Particulars', 'Bill No.', 'Bank / Txn Ref', 'Debit (₹)', 'Credit (₹)', 'Balance (₹)'],
         align: ['center', 'center', 'left', 'left', 'left', 'left', 'right', 'right', 'right'],
         rows: [
-          { cells: ['', d(range.start), 'OB', 'Opening Balance', '', '', '', '', bal(st.opening)], bold: true },
+          { cells: ['', d(range.start), 'OB', 'Opening Balance', '', '', st.opening > 0 ? st.opening : '', st.opening < 0 ? -st.opening : '', bal(st.opening)], bold: true },
           ...st.rows.map((r, i) => ({ cells: [i + 1, d(r.date), r.voucherNo, `${r.particulars}${r.narration ? `\n${r.narration}` : ''}`, r.billNo ?? '', r.bankRef ?? '', r.debit || '', r.credit || '', bal(r.balance)] as SheetValue[] })),
           { cells: ['', '', '', '', '', '', '', '', ''] },
           { cells: ['', '', '', '', '', 'Total', sideDr, sideCr, ''], bold: true },
@@ -284,7 +284,7 @@ export function ledgerSpec(a: Account, st: LedgerStatement, range: FyRange, user
       title: ['Sundry Debtors', 'Sundry Creditors'].includes(a.group) ? 'Party Ledger' : 'Ledger Account',
       details: [['Party Name', a.name], ...(addr ? [['Address', addr] as [string, string]] : []), ...(a.gstinNo ? [['GST No.', a.gstinNo] as [string, string]] : []), ['Ledger Period', `${d(range.start)} to ${d(range.end)}`]],
       rows: [
-        { date: d(range.start), vch: 'OB', particulars: 'Opening Balance', bill: '', bank: '', debit: 0, credit: 0, balance: bal(st.opening), bold: true },
+        { date: d(range.start), vch: 'OB', particulars: 'Opening Balance', bill: '', bank: '', debit: Math.max(st.opening, 0), credit: Math.max(-st.opening, 0), balance: bal(st.opening), bold: true },
         ...st.rows.map((r) => ({ date: d(r.date), vch: r.voucherNo, particulars: `${r.particulars}${r.narration ? `\n${r.narration}` : ''}`, bill: r.billNo ?? '', bank: r.bankRef ?? '', debit: r.debit, credit: r.credit, balance: bal(r.balance) })),
       ],
       totalDebit: sideDr,

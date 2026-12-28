@@ -23,12 +23,18 @@ export function allocateBills(options: OpenBill[], amount: number, { first, skip
   return out;
 }
 
-export function BillSettlement({ options, amount, paid, onToggle, disabled, emptyText }: { options: OpenBill[]; amount: number; paid: Map<number, number>; onToggle: (id: number, on: boolean) => void; disabled?: boolean; emptyText: string }) {
+export function BillSettlement({ options, amount, paid, onToggle, onAuto, disabled, emptyText }: { options: OpenBill[]; amount: number; paid: Map<number, number>; onToggle: (id: number, on: boolean) => void; onAuto?: () => void; disabled?: boolean; emptyText: string }) {
   const settled = round2([...paid.values()].reduce((s, v) => s + v, 0));
   const advance = round2(Math.max(amount - settled, 0));
   if (options.length === 0) return <div className="text-xs muted">{emptyText}</div>;
   return (
     <div>
+      {onAuto && !disabled && (
+        <div style={{ marginBottom: 8 }}>
+          <button type="button" className="btn btn-sm" onClick={onAuto} disabled={!(amount > 0)} title="Clear the ticks and settle the oldest bills first">Allocate oldest first</button>
+          <span className="text-xs muted" style={{ marginLeft: 8 }}>or tick a bill to settle it first</span>
+        </div>
+      )}
       <div className="table-wrap">
         <table className="tbl form-tbl compact">
           <thead>
