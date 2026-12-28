@@ -136,7 +136,7 @@ export function BillList({ kind }: { kind: BillKind }) {
                           <>
                             <td className="r num nowrap">{inr(st.paid)}</td>
                             <td className="r num nowrap">{inr(st.pending)}</td>
-                            <td><span className={`badge ${st.status === 'Paid' ? 'b-green' : st.status === 'Part Paid' ? 'b-amber' : 'b-red'}`}>{st.status}</span></td>
+                            <td><span className={`badge ${st.status === 'Paid' ? 'b-green' : st.status === 'Partly Paid' ? 'b-amber' : 'b-red'}`}>{st.status}</span></td>
                           </>
                         );
                       })()}

@@ -7,7 +7,7 @@ import { fmtDate, matches } from '../../components/format';
 import { usePaged } from '../../components/Pager';
 import { DocButtons, ListButtons } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
-import { BillPicker } from '../SettleBills';
+import { allocateBills, BillSettlement, type BillChoice } from '../SettleBills';
 import { accountBalance, placeOf, openBills, denominationFromPayload, denominationPayload, denominationTotal, inr, num, round2, type DenomInput } from '../engine';
 import { dateOf, defaultVoucherDate, inFy, useFy } from '../fy';
 import { ACC_FORMS, noteSpec, voucherSpec } from '../print';
@@ -202,7 +202,10 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
   const [f, setF] = useState({ from: null as number | null, to: null as number | null, amount: '', date: defaultVoucherDate(fy), narration: '', refNo: '', billNo: '', chequeNo: '', txnType: '', drawnOn: '' });
   const [den, setDen] = useState<DenomInput>({});
   const [ret, setRet] = useState<DenomInput>({});
-  const [bill, setBill] = useState<number | null>(null); // the bill this receipt / payment is against
+  const [choice, setChoice] = useState<BillChoice>({ first: [], skip: [] }); // bills ticked / unticked by hand
+  // a saved voucher keeps its own split until the amount, the party or a tick is changed
+  const [saved, setSaved] = useState<Map<number, number> | null>(null);
+  const resetSplit = () => { setSaved(null); setChoice({ first: [], skip: [] }); };
   const [loaded, setLoaded] = useState(!id && !draftId);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -215,7 +218,7 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
     setF({ from: record.from, to: record.to, amount: String(record.amount), date: record.date, narration: record.narration, refNo: record.refNo, billNo: record.billNo, chequeNo: record.chequeNo, txnType: record.txnType, drawnOn: record.drawnOn });
     setDen(denominationFromPayload(record.denomination));
     setRet(denominationFromPayload(record.returnDenomination));
-    setBill(books.allocations.find((a) => a.voucherId === record.id)?.billId ?? null);
+    setSaved(new Map(books.allocations.filter((a) => a.voucherId === record.id).map((a) => [a.billId, a.amount])));
     setLoaded(true);
   }, [id, loaded, books, record]);
 
@@ -251,18 +254,28 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
   // receipts settle the party's Sales Bills, payments its Purchase Bills (not contra)
   const settle = kind !== 'contra';
   const party = cfg.receipt ? f.from : f.to;
-  const setParty = (k: 'from' | 'to') => (v: number | null) => { set(k, v); if ((k === 'from') === cfg.receipt) { setBill(null); set('billNo', ''); } };
+  const setParty = (k: 'from' | 'to') => (v: number | null) => { set(k, v); if ((k === 'from') === cfg.receipt) { resetSplit(); set('billNo', ''); } };
   const unpaid = useMemo(() => (books && settle && party ? openBills(books, cfg.receipt ? 'sales' : 'purchase', party, id ?? undefined) : []), [books, settle, party, cfg.receipt, id]);
-  const billPick = unpaid.find((x) => x.bill.id === bill);
-  const settledNow = billPick ? Math.min(amountNum, billPick.pending) : 0;
+  const split = saved ?? allocateBills(unpaid, amountNum, choice);
+  const settledBills = unpaid.filter((x) => (split.get(x.bill.id) ?? 0) > 0);
+  const toggleBill = (billId: number, on: boolean) => {
+    // start from what is ticked now, so a saved split does not jump around on the first click
+    const ticked = [...split.keys()];
+    setSaved(null);
+    setChoice((c) => {
+      const first = (saved ? ticked : c.first).filter((x) => x !== billId);
+      const skip = c.skip.filter((x) => x !== billId);
+      return on ? { first: [billId, ...first], skip } : { first, skip: [...skip, billId] };
+    });
+  };
 
   const payload = () => ({
     ...f,
     amount: f.amount,
     denomination: cfg.cash ? denominationPayload(den) : null,
     returnDenomination: cfg.cash && change > 0 ? denominationPayload(ret) : null,
-    billNo: billPick ? billPick.bill.no : '',
-    allocations: settle && billPick && settledNow > 0 ? [{ billId: billPick.bill.id, amount: settledNow }] : [],
+    billNo: settledBills.map((x) => x.bill.no).join(', '),
+    allocations: settle ? settledBills.map((x) => ({ billId: x.bill.id, amount: split.get(x.bill.id)! })) : [],
   });
 
   const save = async () => {
@@ -331,7 +344,7 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
                       <AccountPicker groups={cfg.toGroups} accounts={toList} value={f.to} onChange={setParty('to')} placeholder={cfg.toPlaceholder} exclude={kind === 'contra' ? f.from : null} disabled={isView} emptyText={cfg.toGroups ? 'No matching accounts — add a cash / bank account under Account Vouchers → Account' : undefined} />
                     </Field>
                     <Field label={cfg.amountLabel} required>
-                      <input className="input" type="number" min={0} step="0.01" placeholder="0.00" value={f.amount} onChange={(e) => set('amount', e.target.value)} />
+                      <input className="input" type="number" min={0} step="0.01" placeholder="0.00" value={f.amount} onChange={(e) => { set('amount', e.target.value); setSaved(null); }} />
                     </Field>
                     <Field label="Date">
                       <input className="input" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} />
@@ -355,16 +368,20 @@ export function VoucherForm({ kind, query }: { kind: VoucherKind; query: URLSear
                         )}
                       </>
                     )}
-                    {settle && (
-                      <Field label="Bill No." hint={billPick ? `${inr(settledNow)} of this ${cfg.verb} goes to ${billPick.bill.no} — ${inr(Math.max(billPick.pending - settledNow, 0))} will stay pending${amountNum > billPick.pending ? `; ${inr(amountNum - billPick.pending)} extra stays as an advance` : ''}.` : undefined}>
-                        <BillPicker options={unpaid} value={bill} onChange={setBill} paying={settledNow} disabled={isView || !party} emptyText={party ? 'No unpaid bills attached to this account' : 'Select the party account first'} />
-                      </Field>
-                    )}
                   </div>
+
+                  {settle && (
+                    <div>
+                      <div className="acct-panel-h">
+                        <span>{cfg.receipt ? 'Sales Bills' : 'Purchase Bills'} to settle</span>
+                      </div>
+                      <BillSettlement options={isView ? unpaid.filter((x) => split.has(x.bill.id)) : unpaid} amount={amountNum} paid={split} onToggle={toggleBill} disabled={isView} emptyText={!party ? 'Select the party account to see its bills.' : isView ? 'Not settled against any bill.' : 'No unpaid bills attached to this account.'} />
+                    </div>
+                  )}
 
                   {cfg.cash && (
                     <>
-                      <DenominationInput value={den} onChange={setDen} amount={amountNum} disabled={isView} title="Cash Tendered" onFillAmount={(t) => set('amount', String(t))} />
+                      <DenominationInput value={den} onChange={setDen} amount={amountNum} disabled={isView} title="Cash Tendered" onFillAmount={(t) => { set('amount', String(t)); setSaved(null); }} />
                       {change > 0 && <DenominationInput value={ret} onChange={setRet} amount={change} disabled={isView} title="Return Currency" hint={`(${inr(change, 0)} change ${cfg.receipt ? 'to give back' : 'received back'})`} />}
                     </>
                   )}

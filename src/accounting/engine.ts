@@ -772,12 +772,12 @@ export function billPaidMap(books: Books, exceptVoucher?: number): Map<number, n
   return m;
 }
 
-export type BillSettle = { paid: number; pending: number; status: 'Paid' | 'Part Paid' | 'Unpaid' | 'Cash' };
+export type BillSettle = { paid: number; pending: number; status: 'Paid' | 'Partly Paid' | 'Unpaid' | 'Cash' };
 export function billSettle(b: Bill, paidMap: Map<number, number>): BillSettle {
   if (b.mode !== 'Debit') return { paid: 0, pending: 0, status: 'Cash' };
   const paid = Math.min(paidMap.get(b.id) ?? 0, b.total);
   const pending = round2(b.total - paid);
-  return { paid, pending, status: pending <= 0 ? 'Paid' : paid > 0 ? 'Part Paid' : 'Unpaid' };
+  return { paid, pending, status: pending <= 0 ? 'Paid' : paid > 0 ? 'Partly Paid' : 'Unpaid' };
 }
 
 /** the party's bills that still have something pending, oldest first — what a receipt (sales bills) / payment (purchase bills) can settle */
