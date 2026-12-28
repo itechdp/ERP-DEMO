@@ -197,11 +197,11 @@ function Page({ route, query, navigate }: { route: string; query: URLSearchParam
   }
 }
 
-/** the loading screen: the app icon with a small loader under it (same as the native splash and the page shown while the app starts) */
+/** the loading screen: the Everest logo with a small loader under it (same as the native splash and the page shown while the app starts) */
 function Splash({ text }: { text: string }) {
   return (
     <div className="boot" role="status" aria-label={text}>
-      <img src="/app-icon.png" alt="" width={96} height={96} />
+      <img src="/everest-logo-transparent.png" alt="Everest Auto Forge" width={240} />
       <div className="boot-spin" />
     </div>
   );
