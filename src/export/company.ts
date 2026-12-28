@@ -22,6 +22,8 @@ export interface CompanyProfile {
   lines: CompanyLine[];
   /** printed in this order, each only on the PDFs it is ticked for */
   terms: CompanyTerm[];
+  /** label / value lines printed bottom-left of the Sales Bill (Company's GSTIN No., PAN No., MSME No. …) */
+  billIds: CompanyLine[];
 }
 
 /** what was printed before the terms became a setting (kept until migration 129 is run) */
@@ -39,6 +41,7 @@ export const DEFAULT_COMPANY: CompanyProfile = {
     { label: 'GSTIN', value: '' },
   ],
   terms: DEFAULT_TERMS,
+  billIds: [],
 };
 
 let current: CompanyProfile = DEFAULT_COMPANY;
@@ -46,6 +49,9 @@ export const getCompany = () => current;
 export const setCompany = (c: CompanyProfile) => {
   current = c;
 };
+
+/** the "Label : value" lines printed bottom-left of the Sales Bill */
+export const getBillIds = (): string[] => (current.billIds ?? []).filter((l) => l.value.trim()).map((l) => `${l.label.trim() || 'No.'} : ${l.value.trim()}`);
 
 /** the Terms & Condition lines for one kind of PDF, in order */
 export const getTerms = (doc: TermDoc): string[] => (current.terms ?? []).filter((t) => t.text.trim() && t.docs.includes(doc)).map((t) => t.text.trim());

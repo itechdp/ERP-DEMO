@@ -125,11 +125,12 @@ export const lineTax = (r: BillLineInput) => round2(lineExclTax(r) * (num(r.taxR
 export const lineInclTax = (r: BillLineInput) => round2(lineExclTax(r) + lineTax(r));
 
 /** The bill footer, exactly as the database works it out (acc_save_bill): the discount can not exceed the bill. */
-export function billTotals(rows: BillLineInput[], discount: string | number) {
+export function billTotals(rows: BillLineInput[], discount: string | number, charges: { amount: string | number }[] = []) {
   const taxable = round2(rows.reduce((s, r) => s + lineExclTax(r), 0));
   const tax = round2(rows.reduce((s, r) => s + lineTax(r), 0));
   const disc = round2(Math.min(Math.max(num(discount), 0), taxable + tax));
-  return { taxable, tax, discount: disc, total: round2(taxable + tax - disc) };
+  const other = round2(charges.reduce((s, c) => s + Math.max(num(c.amount), 0), 0));
+  return { taxable, tax, discount: disc, other, total: round2(taxable + tax - disc + other) };
 }
 
 /** Typing the tax-inclusive amount backs out the unit price (excl. tax): rate = incl ÷ (qty × (1 + tax%)). */

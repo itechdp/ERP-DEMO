@@ -11,13 +11,14 @@ import { defaultVoucherDate, useFy } from '../fy';
 import { noteSpec } from '../print';
 import { DEFAULT_REASONS, deleteNoteReason, saveNoteReason, saveVoucher, useItems, useNoteReasons, type NoteReason } from '../service';
 import { NOTE_IMPACTS, type Account, type NoteImpact, type Voucher, type VoucherKind } from '../types';
-import { AccountPicker, BooksGate, FyDateHint, av, goBack, nextAccNo, useAccBooks } from '../components';
+import { AccountPicker, BooksGate, FyDateHint, av, goBack, useAccBooks } from '../components';
 import { ComboBox } from '../ComboBox';
+import { useUnits } from '../../units/useUnits';
 
 const TAX_RATES = ['0', '5', '12', '18', '28'];
-type Line = { key: string; pick: string; itemName: string; hsnCode: string; qty: string; rate: string; gstType: 'CGST/SGST' | 'IGST'; taxRate: string };
+type Line = { key: string; pick: string; itemName: string; hsnCode: string; qty: string; unit: string; rate: string; gstType: 'CGST/SGST' | 'IGST'; taxRate: string };
 let seq = 0;
-const emptyLine = (): Line => ({ key: `n${++seq}`, pick: '', itemName: '', hsnCode: '', qty: '1', rate: '', gstType: 'CGST/SGST', taxRate: '0' });
+const emptyLine = (): Line => ({ key: `n${++seq}`, pick: '', itemName: '', hsnCode: '', qty: '1', unit: '', rate: '', gstType: 'CGST/SGST', taxRate: '0' });
 
 export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_note' | 'debit_note'>; query: URLSearchParams }) {
   const credit = kind === 'credit_note';
@@ -42,6 +43,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
   const [impact, setImpact] = useState<NoteImpact>(credit ? 'Decrease Sales' : 'Decrease Purchase');
   const [party, setParty] = useState<number | null>(null);
   const [date, setDate] = useState(defaultVoucherDate(fy));
+  const [voucherNo, setVoucherNo] = useState(''); // typed by hand
   const [invNo, setInvNo] = useState('');
   const [invDate, setInvDate] = useState('');
   const [reason, setReason] = useState('');
@@ -61,13 +63,13 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
     setInvDate(record.origInvoiceDate);
     setReason(record.reason);
     setRemarks(record.remarks || record.narration);
-    setLines(record.noteItems.length ? record.noteItems.map((i) => ({ key: `n${++seq}`, pick: '', itemName: i.itemName, hsnCode: i.hsnCode, qty: String(i.qty), rate: String(i.rate), gstType: i.gstType, taxRate: String(i.taxRate) })) : [emptyLine()]);
+    setLines(record.noteItems.length ? record.noteItems.map((i) => ({ key: `n${++seq}`, pick: '', itemName: i.itemName, hsnCode: i.hsnCode, qty: String(i.qty), unit: i.unit, rate: String(i.rate), gstType: i.gstType, taxRate: String(i.taxRate) })) : [emptyLine()]);
     setLoaded(true);
   }, [id, loaded, books, record, credit]);
 
   const accounts = books?.accounts ?? [];
-  const partyGroup = category === 'Debtors' ? 'Sundry Debtors' : 'Sundry Creditors';
-  const partyList = accounts.filter((a) => a.group === partyGroup);
+  // customers AND suppliers are offered together; the party picked decides the category
+  const partyList = accounts.filter((a) => a.group === 'Sundry Debtors' || a.group === 'Sundry Creditors');
   // the other side of the note is found by itself: the Sales Account (Credit Note) or Purchase Account (Debit Note) — a "return" account first
   const counterGroup = impact.includes('Sales') ? 'Sales Account' : 'Purchase Account';
   const counters = accounts.filter((a) => a.group === counterGroup);
@@ -85,7 +87,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
       if (p) setLine(key, { pick: v, itemName: p.name, hsnCode: '', rate: p.salesRate && credit ? String(p.salesRate) : '', taxRate: '0' });
     } else if (v.startsWith('i:')) {
       const it = itemList.find((x) => x.id === Number(v.slice(2)));
-      if (it) setLine(key, { pick: v, itemName: it.name, hsnCode: it.hsnCode, rate: String(rateOf(it)), taxRate: String(it.taxRate) });
+      if (it) setLine(key, { pick: v, itemName: it.name, hsnCode: it.hsnCode, unit: it.unit || '', rate: String(rateOf(it)), taxRate: String(it.taxRate) });
     } else setLine(key, { pick: '' });
   };
   // One box: type to search or choose from the list; an exact match fills HSN / rate / tax.
@@ -97,17 +99,16 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
     setLine(key, { itemName: text, pick: '' });
   };
   const itemOptions = [...activeItems.map((i) => ({ value: i.name })), ...state.products.map((p) => ({ value: p.name, sub: p.code }))];
+  const unitCodes = useUnits().all.filter((u) => u.active).map((u) => u.code);
   const { reasons } = useNoteReasons();
   const reasonList = reasons.some((r) => r.active) ? reasons.filter((r) => r.active).map((r) => r.name) : DEFAULT_REASONS;
   const changeCategory = (c: 'Debtors' | 'Creditors') => {
     if (c === category) return;
     setCategory(c);
-    setParty(null);
-    setInvNo('');
-    setInvDate('');
   };
 
   const save = async () => {
+    if (mode !== 'edit' && !voucherNo.trim()) return toast({ kind: 'error', title: 'Enter the voucher number' });
     if (!party) return toast({ kind: 'error', title: `Please select the ${category === 'Debtors' ? 'customer' : 'supplier'}` });
     if (!ledger) return toast({ kind: 'error', title: `Add an account under the group “${counterGroup}” first`, message: 'The note needs a Sales / Purchase account to post against (Account Vouchers → Account).' });
     if (party === ledger) return toast({ kind: 'error', title: 'The party and the posting account must be different' });
@@ -120,6 +121,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
         kind,
         mode === 'edit' ? id : null,
         {
+          voucherNo,
           from: credit ? party : ledger,
           to: credit ? ledger : party,
           amount: String(totals.total),
@@ -133,7 +135,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
           denomination: null,
           returnDenomination: null,
           allocations: [],
-          note: { effect, category, impact, origInvoiceNo: invNo, origInvoiceDate: invDate, reason, remarks, items: lines.filter((l) => l.itemName.trim()).map(({ itemName, hsnCode, qty, rate, gstType, taxRate }) => ({ itemName, hsnCode, qty, rate, gstType, taxRate })) },
+          note: { effect, category, impact, origInvoiceNo: invNo, origInvoiceDate: invDate, reason, remarks, items: lines.filter((l) => l.itemName.trim()).map(({ itemName, hsnCode, qty, unit, rate, gstType, taxRate }) => ({ itemName, hsnCode, qty, unit, rate, gstType, taxRate })) },
         },
         null,
       );
@@ -193,15 +195,21 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                         {NOTE_IMPACTS.map((x) => <option key={x}>{x}</option>)}
                       </select>
                     </Field>
-                    <Field label="Voucher Number (Auto)">
-                      <div className="acct-auto" title="Given when you save"><b className="mono">{record ? record.no : nextAccNo((books?.vouchers ?? []).map((v) => v.no), `${short}${effect === 'Without Stock' ? 'W' : 'S'}-`, date)}</b></div>
-                    </Field>
+                    {record ? (
+                      <Field label="Voucher Number">
+                        <div className="acct-auto"><b className="mono">{record.no}</b></div>
+                      </Field>
+                    ) : (
+                      <Field label="Voucher Number" required>
+                        <input className="input" value={voucherNo} onChange={(e) => setVoucherNo(e.target.value)} placeholder="Type the note number" />
+                      </Field>
+                    )}
                     <Field label="Voucher Date">
                       <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
                       <FyDateHint date={date} />
                     </Field>
-                    <Field label={`${category === 'Debtors' ? 'Customer' : 'Supplier'} Name and Code`} required>
-                      <AccountPicker groups={[partyGroup]} accounts={partyList} value={party} onChange={(v) => { setParty(v); }} placeholder={`Select ${category === 'Debtors' ? 'customer' : 'supplier'}`} disabled={isView} emptyText={`No ${partyGroup} accounts — add one under Account Vouchers → Account`} />
+                    <Field label="Customer / Supplier Name and Code" required>
+                      <AccountPicker groups={['Sundry Debtors', 'Sundry Creditors']} accounts={partyList} value={party} onChange={(v) => { setParty(v); const a = accounts.find((x) => x.id === v); if (a) setCategory(a.group === 'Sundry Creditors' ? 'Creditors' : 'Debtors'); }} placeholder="Select customer or supplier" disabled={isView} emptyText="No customers or suppliers — add one under Account Vouchers → Account" />
                     </Field>
                   </div>
 
@@ -233,6 +241,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                             <th style={{ minWidth: 260 }}>Item / Ledger</th>
                             <th>HSN</th>
                             <th className="r">Quantity</th>
+                            <th>Unit</th>
                             <th className="r">Rate</th>
                             <th>GST Type</th>
                             <th>Tax %</th>
@@ -250,6 +259,12 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                               </td>
                               <td><input style={{ width: 90 }} value={l.hsnCode} onChange={(e) => setLine(l.key, { hsnCode: e.target.value })} aria-label="HSN code" /></td>
                               <td><input style={{ width: 80, textAlign: 'right' }} type="number" min={0} step="any" value={l.qty} onChange={(e) => setLine(l.key, { qty: e.target.value })} aria-label="Quantity" /></td>
+                              <td>
+                                <select value={l.unit} onChange={(e) => setLine(l.key, { unit: e.target.value })} aria-label="Unit" style={{ minWidth: 84 }}>
+                                  <option value="">—</option>
+                                  {[...new Set([...(l.unit ? [l.unit] : []), ...unitCodes])].map((u) => <option key={u} value={u}>{u}</option>)}
+                                </select>
+                              </td>
                               <td><input style={{ width: 110, textAlign: 'right' }} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => setLine(l.key, { rate: e.target.value })} aria-label="Rate" /></td>
                               <td>
                                 <select style={{ minWidth: 120 }} value={l.gstType} onChange={(e) => setLine(l.key, { gstType: e.target.value as Line['gstType'] })} aria-label="GST type">

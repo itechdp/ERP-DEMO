@@ -10,12 +10,13 @@ export interface ComboOption {
   sub?: string;
 }
 
-export function ComboBox({ value, onChange, options, placeholder, ariaLabel, footer }: { value: string; onChange: (v: string) => void; options: ComboOption[]; placeholder?: string; ariaLabel?: string; footer?: React.ReactNode }) {
+export function ComboBox({ value, onChange, options, placeholder, ariaLabel, footer, onAdd, addLabel }: { value: string; onChange: (v: string) => void; options: ComboOption[]; placeholder?: string; ariaLabel?: string; footer?: React.ReactNode; /** when given, the list ends with an "Add …" button that saves the typed name into the master list (this callback) and picks it */ onAdd?: (name: string) => void; addLabel?: string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [hi, setHi] = useState(0);
   const [box, setBox] = useState<{ left: number; top: number; width: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -59,6 +60,11 @@ export function ComboBox({ value, onChange, options, placeholder, ariaLabel, foo
     onChange(v);
     setOpen(false);
   };
+  const addNew = () => {
+    if (!typed) return inputRef.current?.focus();
+    onAdd?.(typed);
+    pick(typed);
+  };
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -68,7 +74,7 @@ export function ComboBox({ value, onChange, options, placeholder, ariaLabel, foo
       setHi((h) => Math.max(h - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (rows[hi]) pick(rows[hi].value);
+      if (rows[hi]) { if (onAdd && canUse && hi === rows.length - 1) onAdd(rows[hi].value); pick(rows[hi].value); }
     } else if (e.key === 'Escape') setOpen(false);
   };
   return (
@@ -86,14 +92,14 @@ export function ComboBox({ value, onChange, options, placeholder, ariaLabel, foo
         <div className="acct-pick-pop combo-pop" ref={pop} style={box ? { position: 'fixed', left: box.left, top: box.top, width: box.width, right: 'auto' } : undefined}>
           <div className="acct-pick-search">
             <SearchIcon size={14} />
-            <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }} onKeyDown={onKey} placeholder="Search or type a new one…" aria-label="Search" />
+            <input ref={inputRef} autoFocus value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }} onKeyDown={onKey} placeholder="Search or type a new one…" aria-label="Search" />
           </div>
           <div className="acct-pick-list" role="listbox">
             {rows.length === 0 ? (
               <div className="acct-pick-empty">Nothing matches</div>
             ) : (
               rows.map((o, i) => (
-                <button key={o.value + (o.sub ?? '')} type="button" role="option" aria-selected={o.value === value} className={`acct-pick-row ${i === hi ? 'hl' : ''} ${o.value === value ? 'on' : ''}`} onMouseEnter={() => setHi(i)} onClick={() => pick(o.value)}>
+                <button key={o.value + (o.sub ?? '')} type="button" role="option" aria-selected={o.value === value} className={`acct-pick-row ${i === hi ? 'hl' : ''} ${o.value === value ? 'on' : ''}`} onMouseEnter={() => setHi(i)} onClick={() => { if (onAdd && canUse && i === rows.length - 1) onAdd(o.value); pick(o.value); }}>
                   {canUse && i === rows.length - 1 && <Plus size={14} />}
                   <span style={{ minWidth: 0, textAlign: 'left' }}>
                     <span className="tt" style={{ display: 'block', whiteSpace: 'normal' }}>{o.value}</span>
@@ -103,6 +109,11 @@ export function ComboBox({ value, onChange, options, placeholder, ariaLabel, foo
               ))
             )}
           </div>
+          {onAdd && (
+            <button type="button" className="acct-pick-add" onClick={addNew}>
+              <Plus size={14} /> {typed && canUse ? `Add “${typed}” to the list` : addLabel ?? 'Add new'}
+            </button>
+          )}
           {footer}
         </div>,
         document.body,

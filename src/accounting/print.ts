@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 import { dmy } from '../sales/print';
 import type { FormFormat, SheetBlock, SheetSpec, SheetValue } from '../export/xlsxSheet';
-import { getTerms } from '../export/company';
+import { getBillIds, getTerms } from '../export/company';
 import { amountInWords, describeBalance, NOTES, round2, summarizeDenomination, type LedgerStatement } from './engine';
 import type { FyRange } from './fy';
 import { KIND_SOURCE, SOURCE_LABEL, TXN_TYPES, type Account, type Bill, type BillItem, type CashExchange, type Denomination, type Journal, type Voucher } from './types';
@@ -148,7 +148,7 @@ export function journalSpec(j: Journal, names: Record<number, string>, user: str
   };
 }
 
-export function billSpec(b: Bill, items: BillItem[], account: Account | undefined, user: string): SheetSpec {
+export function billSpec(b: Bill, items: BillItem[], account: Account | undefined, user: string, shipAccount?: Account): SheetSpec {
   const sales = b.kind === 'sales';
   const igst = items.some((i) => i.gstType === 'IGST');
   const party = b.mode === 'Cash' ? (sales ? 'Cash Customer' : 'Cash Purchase') : account?.name || b.partyName;
@@ -173,6 +173,7 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
           { cells: ['', '', '', '', '', '', '', 'Taxable', round2(b.taxable)] },
           ...(igst ? [{ cells: ['', '', '', '', '', '', '', 'IGST', round2(b.tax)] as SheetValue[] }] : [{ cells: ['', '', '', '', '', '', '', 'CGST', round2(b.tax / 2)] as SheetValue[] }, { cells: ['', '', '', '', '', '', '', 'SGST', round2(b.tax - round2(b.tax / 2))] as SheetValue[] }]),
           ...(b.discount > 0 ? [{ cells: ['', '', '', '', '', '', '', 'Discount', -round2(b.discount)] as SheetValue[] }] : []),
+          ...b.otherCharges.map((c) => ({ cells: ['', '', '', '', '', '', '', c.name, round2(c.amount)] as SheetValue[] })),
           { cells: ['', '', '', '', '', '', '', 'Total', round2(b.total)], bold: true },
         ],
       },
@@ -187,8 +188,8 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
       placeOfSupply: account?.state || '',
       extra: b.dueDate ? ['Due Date', `${d(b.dueDate)}${b.creditDays != null ? ` (${b.creditDays} days)` : ''}`] : undefined,
       billTo: { label: sales ? 'BILL TO' : 'BILL FROM', lines: [`${sales ? 'Customer' : 'Supplier'} Name: ${party}`, addr && `Address: ${addr}`, account?.gstinNo && `GSTIN: ${account.gstinNo}`].filter(Boolean) as string[] },
-      shipTo: sales && b.shipTo.trim() ? { label: 'SHIP TO', lines: [`Customer Name: ${party}`, addr && `Address: ${addr}`].filter(Boolean) as string[] } : undefined,
-      items: items.map((it) => ({ name: it.itemName, hsn: it.hsnCode, qty: it.qty, rate: it.rate, amount: it.taxable, taxRate: it.taxRate, tax: it.tax, net: it.total, central: igst ? it.tax : round2(it.tax / 2), state: igst ? 0 : round2(it.tax - round2(it.tax / 2)) })),
+      shipTo: sales && b.shipTo.trim() ? (() => { const sa = shipAccount ?? account; const sAddr = sa ? [sa.area, sa.city, sa.state, sa.pincode].filter(Boolean).join(', ') : addr; return { label: 'SHIP TO', lines: [`Customer Name: ${shipAccount ? shipAccount.name : party}`, sAddr && `Address: ${sAddr}`].filter(Boolean) as string[] }; })() : undefined,
+      items: items.map((it) => ({ name: it.itemName, hsn: it.hsnCode, unit: it.unit, qty: it.qty, rate: it.rate, amount: it.taxable, taxRate: it.taxRate, tax: it.tax, net: it.total, central: igst ? it.tax : round2(it.tax / 2), state: igst ? 0 : round2(it.tax - round2(it.tax / 2)) })),
       totals: [
         { label: 'Subtotal', value: round2(b.taxable) },
         ...(() => {
@@ -197,10 +198,13 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
           return igst ? [{ label: `IGST${pct(1)}`, value: round2(b.tax) }] : [{ label: `CGST${pct(2)}`, value: round2(b.tax / 2) }, { label: `SGST${pct(2)}`, value: round2(b.tax - round2(b.tax / 2)) }];
         })(),
         ...(b.discount > 0 ? [{ label: 'Discount', value: -round2(b.discount) }] : []),
+        ...b.otherCharges.map((c) => ({ label: c.name, value: round2(c.amount) })),
       ],
       grandTotal: round2(b.total),
       words: amountInWords(b.total),
       leftSign: sales ? 'Customer Signature' : 'Supplier Signature',
+      eway: sales ? b.ewayBillNo : undefined,
+      leftLines: sales ? getBillIds() : undefined,
       terms: getTerms(sales ? 'sales_bill' : 'purchase_bill'),
     },
     checkedBy: user,
@@ -339,7 +343,7 @@ export function noteSpec(v: Voucher, names: Record<number, string>, user: string
         label: 'M/s.',
         lines: [party ?? '', partyAccount && [partyAccount.area, partyAccount.city, partyAccount.state, partyAccount.pincode].filter(Boolean).join(', '), partyAccount?.state && `Place of Supply: ${partyAccount.state}`, partyAccount?.gstinNo && `GSTIN No.: ${partyAccount.gstinNo}`].filter(Boolean) as string[],
       },
-      items: v.noteItems.map((i) => ({ name: i.itemName, hsn: i.hsnCode, qty: i.qty, rate: i.rate, amount: i.taxable, taxRate: i.taxRate, tax: i.tax, net: i.total, central: igst ? i.tax : round2(i.tax / 2), state: igst ? 0 : round2(i.tax - round2(i.tax / 2)) })),
+      items: v.noteItems.map((i) => ({ name: i.itemName, hsn: i.hsnCode, unit: i.unit, qty: i.qty, rate: i.rate, amount: i.taxable, taxRate: i.taxRate, tax: i.tax, net: i.total, central: igst ? i.tax : round2(i.tax / 2), state: igst ? 0 : round2(i.tax - round2(i.tax / 2)) })),
       totals: [
         { label: 'Subtotal', value: round2(v.taxable) },
         ...(() => {

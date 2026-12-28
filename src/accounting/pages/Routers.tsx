@@ -9,6 +9,7 @@ import { FySelector, HubCard, av, useAccBooks, type HubCardDef } from '../compon
 import { VIEW_KIND, VoucherForm, VoucherList } from './VoucherPages';
 import { JournalForm, JournalList } from './JournalPages';
 import { NoteForm, NoteReasonsPage } from './NotePages';
+import { ChargeTypesPage } from './ChargeTypesPage';
 import { BillForm, BillList, ItemsPage } from './BillPages';
 import { AccountForm, AccountsList } from './AccountPages';
 import { LedgerList, LedgerView } from './LedgerPages';
@@ -124,6 +125,8 @@ export function AccountVouchersRouter({ query }: { query: URLSearchParams }) {
       return <AccountForm query={query} />;
     case 'items':
       return <ItemsPage />;
+    case 'charge-types':
+      return <ChargeTypesPage />;
     case 'note-reasons':
       return <NoteReasonsPage />;
     case 'ledger':
@@ -144,8 +147,12 @@ export function AccountingReportRouter({ query }: { query: URLSearchParams }) {
       return <ReceivablePayable which="receivable" />;
     case 'payable':
       return <ReceivablePayable which="payable" />;
+    case 'credit-notes':
+      return <NotesReport kind="credit_note" />;
+    case 'debit-notes':
+      return <NotesReport kind="debit_note" />;
     case 'notes':
-      return <NotesReport />;
+      return <NotesReport kind="credit_note" />;
     case 'balance-sheet':
       return <BalanceSheet />;
     case 'profit-loss':

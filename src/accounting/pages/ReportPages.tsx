@@ -17,7 +17,8 @@ const REPORT_CARDS: HubCardDef[] = [
   { title: 'Day Book', description: 'Pick a date and see every transaction recorded that day — sales, purchases, receipts, payments, journals and contra entries, with Debit and Credit side by side.', icon: Calendar, tone: 'amber', to: ar('day-book'), linkText: 'View Day Book' },
   { title: 'Receivable', description: 'Every account that owes you money — all outstanding Debit balances of Sundry Debtors / Creditors in one place.', icon: TrendingUp, tone: 'green', to: ar('receivable'), linkText: 'View Receivable' },
   { title: 'Payable', description: 'Every account you owe money to — all outstanding Credit balances of Sundry Debtors / Creditors in one place.', icon: TrendingDown, tone: 'red', to: ar('payable'), linkText: 'View Payable' },
-  { title: 'Credit / Debit Notes', description: 'Every Credit Note and Debit Note of the year — party, reason, effect on sales / purchase, taxable amount, GST and total, with an Excel / PDF export.', icon: FileMinus, tone: 'violet', to: ar('notes'), linkText: 'View Notes Report' },
+  { title: 'Credit Note Report', description: 'Every Credit Note of the year, With Stock and Without Stock — party, reason, effect on sales, taxable amount, GST and total, with an Excel / PDF export.', icon: FileMinus, tone: 'green', to: ar('credit-notes'), linkText: 'View Credit Notes' },
+  { title: 'Debit Note Report', description: 'Every Debit Note of the year, With Stock and Without Stock — party, reason, effect on purchase, taxable amount, GST and total, with an Excel / PDF export.', icon: FileMinus, tone: 'red', to: ar('debit-notes'), linkText: 'View Debit Notes' },
   { title: 'Balance Sheet', description: "Assets vs. Liabilities & Capital, computed live from every account's closing balance — with Net Profit / Loss folded in and a balance check.", icon: Scale, tone: 'blue', to: ar('balance-sheet'), linkText: 'View Balance Sheet' },
   { title: 'Profit & Loss Account', description: 'Gross Profit from Trading, then Indirect Income vs. Indirect Expense down to Net Profit — every ledger account shown under its group.', icon: BarChart3, tone: 'amber', to: ar('profit-loss'), linkText: 'View Profit & Loss Account' },
 ];
@@ -505,58 +506,59 @@ export function BalanceSheet() {
 }
 
 // ------------------------------------------------------- credit / debit notes ---
-type NoteTab = 'all' | 'credit_note' | 'debit_note';
-export function NotesReport() {
+type NoteTab = 'With Stock' | 'Without Stock';
+export function NotesReport({ kind }: { kind: 'credit_note' | 'debit_note' }) {
+  const label = kind === 'credit_note' ? 'Credit Note' : 'Debit Note';
   const { books, loading, error, reload } = useAccBooks();
   const [fy] = useFy();
-  const [tab, setTab] = useState<NoteTab>('all');
+  const [tab, setTab] = useState<NoteTab>('With Stock');
   const [q, setQ] = useState('');
   const names = useMemo(() => Object.fromEntries((books?.accounts ?? []).map((a) => [a.id, a.name])) as Record<number, string>, [books]);
   const all = useMemo(
     () =>
       (books?.vouchers ?? [])
-        .filter((v) => (v.kind === 'credit_note' || v.kind === 'debit_note') && inFy(dateOf(v.date, v.createdAt), fy))
+        .filter((v) => v.kind === kind && inFy(dateOf(v.date, v.createdAt), fy))
         .map((v) => {
           const partyId = v.kind === 'credit_note' ? v.from : v.to;
           const place = books ? placeOf(books, partyId) : { city: '', state: '' };
           return { id: v.id, no: v.no, date: v.date, type: v.kind === 'credit_note' ? 'Credit Note' : 'Debit Note', kind: v.kind, stock: v.noteEffect, party: names[partyId] ?? '', city: place.city, state: place.state, reason: v.reason, effect: v.noteImpact, invoice: v.origInvoiceNo || v.billNo, taxable: v.taxable || v.amount - v.tax, tax: v.tax, total: v.amount };
         })
         .sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no)),
-    [books, fy, names],
+    [books, fy, names, kind],
   );
-  const rows = all.filter((r) => (tab === 'all' || r.kind === tab) && matches(q, r.no, r.party, r.reason, r.invoice, r.city, r.state));
+  const rows = all.filter((r) => (r.stock || 'Without Stock') === tab && matches(q, r.no, r.party, r.reason, r.invoice, r.city, r.state));
   const sum = (k: 'taxable' | 'tax' | 'total', list = rows) => list.reduce((t, r) => t + r[k], 0);
   const pg = usePaged(rows, `${tab}${q}${fy.startYear}`);
-  const count = (k: NoteTab) => all.filter((r) => k === 'all' || r.kind === k).length;
+  const count = (k: NoteTab) => all.filter((r) => (r.stock || 'Without Stock') === k).length;
   return (
     <>
       <PageHeader
         eyebrow="Accounting · Accounting Report"
-        title="Credit / Debit Notes"
-        subtitle={`Every note of ${fyText(fy)}.`}
+        title={`${label} Report`}
+        subtitle={`Every ${label.toLowerCase()} of ${fyText(fy)}, ${tab}.`}
         actions={
           <>
             <FySelector earliest={books ? earliestDate(books) : null} />
             {backToReports}
-            <ListButtons doc={() => ({ filename: 'Credit Debit Notes', title: 'Credit / Debit Notes Report', form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows, cols: [{ label: 'Voucher No.', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'Note', key: 'type', width: 14 }, { label: 'Voucher Type', key: 'stock', width: 16 }, { label: 'Party', key: 'party', width: 28 }, { label: 'City', key: 'city', width: 16 }, { label: 'State', key: 'state', width: 16 }, { label: 'Reason', key: 'reason', width: 22 }, { label: 'Effect', key: 'effect', width: 20 }, { label: 'Original Invoice', key: 'invoice', width: 18 }, { label: 'Taxable (₹)', key: 'taxable', kind: 'money' }, { label: 'GST (₹)', key: 'tax', kind: 'money' }, { label: 'Total (₹)', key: 'total', kind: 'money' }], totals: ['taxable', 'tax', 'total'] })} />
+            <ListButtons doc={() => ({ filename: `${label} ${tab}`, title: `${label} Report — ${tab}`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows, cols: [{ label: 'Voucher No.', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'Note', key: 'type', width: 14 }, { label: 'Voucher Type', key: 'stock', width: 16 }, { label: 'Party', key: 'party', width: 28 }, { label: 'City', key: 'city', width: 16 }, { label: 'State', key: 'state', width: 16 }, { label: 'Reason', key: 'reason', width: 22 }, { label: 'Effect', key: 'effect', width: 20 }, { label: 'Original Invoice', key: 'invoice', width: 18 }, { label: 'Taxable (₹)', key: 'taxable', kind: 'money' }, { label: 'GST (₹)', key: 'tax', kind: 'money' }, { label: 'Total (₹)', key: 'total', kind: 'money' }], totals: ['taxable', 'tax', 'total'] })} />
           </>
         }
       />
       <BooksGate loading={loading && !books} error={error} reload={reload}>
         <div className="kpis compact" style={{ marginBottom: 14 }}>
-          <Kpi label="Credit Notes" value={inr(sum('total', all.filter((r) => r.kind === 'credit_note')), 0)} icon={FileMinus} tone="green" hint={`${count('credit_note')} notes`} />
-          <Kpi label="Debit Notes" value={inr(sum('total', all.filter((r) => r.kind === 'debit_note')), 0)} icon={FileMinus} tone="red" hint={`${count('debit_note')} notes`} />
+          <Kpi label={`${label}s — With Stock`} value={inr(sum('total', all.filter((r) => r.stock === 'With Stock')), 0)} icon={FileMinus} tone={kind === 'credit_note' ? 'green' : 'red'} hint={`${count('With Stock')} notes`} />
+          <Kpi label={`${label}s — Without Stock`} value={inr(sum('total', all.filter((r) => r.stock !== 'With Stock')), 0)} icon={FileMinus} tone="violet" hint={`${count('Without Stock')} notes`} />
           <Kpi label="GST on shown notes" value={inr(sum('tax'), 0)} icon={IndianRupee} tone="blue" hint={`${rows.length} notes shown`} />
         </div>
         <div className="card">
           <div className="card-head">
-            <Tabs value={tab} onChange={setTab} items={[{ value: 'all', label: 'All', count: count('all') }, { value: 'credit_note', label: 'Credit Notes', count: count('credit_note') }, { value: 'debit_note', label: 'Debit Notes', count: count('debit_note') }]} />
+            <Tabs value={tab} onChange={setTab} items={[{ value: 'With Stock', label: 'With Stock', count: count('With Stock') }, { value: 'Without Stock', label: 'Without Stock', count: count('Without Stock') }]} />
             <div className="table-search-row">
               <Search value={q} onChange={setQ} placeholder="Search by number, party, reason, city…" />
             </div>
           </div>
           {rows.length === 0 ? (
-            <Empty icon={FileMinus} title="No notes" text={`No credit or debit notes in ${fyText(fy)}.`} />
+            <Empty icon={FileMinus} title="No notes" text={`No ${label.toLowerCase()}s ${tab.toLowerCase()} in ${fyText(fy)}.`} />
           ) : (
             <div className="table-wrap">
               <table className="tbl">

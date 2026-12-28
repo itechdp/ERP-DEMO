@@ -56,3 +56,29 @@ export function enableGridNav() {
     if (input instanceof HTMLInputElement && input.type === 'number') e.preventDefault();
   });
 }
+
+// Enter works like Tab: in an entry box, Enter moves to the next field (Shift+Enter to the previous one). The last field passes on to the next
+// button (Save), exactly where Tab would go. Search / suggestion boxes, text areas, buttons, and boxes inside a <form> keep their own Enter.
+const TABBABLE = 'input:not([type="hidden"]), select, textarea, button, a[href], [tabindex]';
+const SKIP_TYPES = ['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'search', 'range', 'color'];
+
+export function enableEnterNav() {
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+    const el = e.target as HTMLElement | null;
+    if (!(el instanceof HTMLInputElement) || SKIP_TYPES.includes(el.type) || own(el) || el.closest('form, .top-search, .dd-menu')) return;
+    const root = el.closest<HTMLElement>('[role="dialog"], .modal') ?? document.body;
+    const all = [...root.querySelectorAll<HTMLElement>(TABBABLE)].filter((x) => {
+      if (x.offsetParent === null || x.getAttribute('tabindex') === '-1') return false;
+      if ((x as HTMLInputElement).disabled || (x as HTMLInputElement).readOnly) return false;
+      if (x instanceof HTMLInputElement && SKIP_TYPES.includes(x.type) && x.type !== 'checkbox') return false;
+      return true;
+    });
+    const at = all.indexOf(el);
+    const next = all[at + (e.shiftKey ? -1 : 1)];
+    if (at < 0 || !next) return;
+    e.preventDefault();
+    next.focus();
+    (next as HTMLInputElement).select?.();
+  });
+}

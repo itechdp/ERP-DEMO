@@ -14,7 +14,8 @@ export async function loadCompany() {
   const terms: CompanyTerm[] = Array.isArray(data.terms)
     ? (data.terms as Record<string, unknown>[]).map((t) => ({ text: String(t.text ?? ''), docs: (Array.isArray(t.docs) ? t.docs : []).filter((k) => keys.includes(String(k))) as TermDoc[] }))
     : DEFAULT_TERMS; // migration 129 not run yet
-  setCompany({ name: String(data.name || DEFAULT_COMPANY.name), lines, terms });
+  const billIds: CompanyLine[] = Array.isArray(data.bill_ids) ? (data.bill_ids as Record<string, unknown>[]).map((l) => ({ label: String(l.label ?? ''), value: String(l.value ?? '') })) : [];
+  setCompany({ name: String(data.name || DEFAULT_COMPANY.name), lines, terms, billIds });
 }
 
 /** Settings → Company Profile: the name and lines printed under the logo on every accounting PDF. Director / Plant Head only. */
@@ -23,12 +24,14 @@ export function CompanyPage() {
   const [name, setName] = useState(getCompany().name);
   const [lines, setLines] = useState<CompanyLine[]>(getCompany().lines);
   const [terms, setTerms] = useState<CompanyTerm[]>(getCompany().terms);
+  const [billIds, setBillIds] = useState<CompanyLine[]>(getCompany().billIds ?? []);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     void loadCompany().then(() => {
       setName(getCompany().name);
       setLines(getCompany().lines);
       setTerms(getCompany().terms);
+      setBillIds(getCompany().billIds ?? []);
     });
   }, []);
   const setTerm = (i: number, patch: Partial<CompanyTerm>) => setTerms((ts) => ts.map((t, k) => (k === i ? { ...t, ...patch } : t)));
@@ -47,9 +50,11 @@ export function CompanyPage() {
     try {
       const clean = lines.map((l) => ({ label: l.label.trim(), value: l.value.trim() })).filter((l) => l.value || l.label);
       const cleanTerms = terms.map((t) => ({ text: t.text.trim(), docs: t.docs })).filter((t) => t.text);
-      const { error } = await supabase.rpc('save_company_profile', { p_name: name, p_lines: clean, p_terms: cleanTerms });
+      const cleanIds = billIds.map((l) => ({ label: l.label.trim(), value: l.value.trim() })).filter((l) => l.value);
+      const { error } = await supabase.rpc('save_company_profile', { p_name: name, p_lines: clean, p_terms: cleanTerms, p_bill_ids: cleanIds });
       if (error) throw error;
-      setCompany({ name: name.trim(), lines: clean, terms: cleanTerms });
+      setCompany({ name: name.trim(), lines: clean, terms: cleanTerms, billIds: cleanIds });
+      setBillIds(cleanIds);
       setLines(clean);
       setTerms(cleanTerms);
       toast({ kind: 'success', title: 'Company profile saved', message: 'It is printed on every accounting PDF.' });
@@ -118,6 +123,25 @@ export function CompanyPage() {
                     <button type="button" className="icon-btn danger" title="Delete term" onClick={() => setTerms((ts) => ts.filter((_, k) => k !== i))}>
                       <Trash2 size={15} />
                     </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="acct-panel-h" style={{ justifyContent: 'space-between' }}>
+                <span>Bill details</span>
+                <button type="button" className="btn btn-sm" onClick={() => setBillIds((ls) => [...ls, { label: '', value: '' }])}>
+                  <Plus size={14} /> Add detail
+                </button>
+              </div>
+              <div className="muted text-xs" style={{ marginBottom: 8 }}>Printed bottom-left of the Sales Bill (in place of “Customer Signature”) — for example the company's GSTIN, PAN and MSME numbers.</div>
+              <div style={{ display: 'grid', gap: 10 }}>
+                {billIds.length === 0 && <div className="muted text-xs">None — the Sales Bill shows “Customer Signature” there.</div>}
+                {billIds.map((l, i) => (
+                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '220px minmax(0, 1fr) 40px', gap: 10, alignItems: 'center' }}>
+                    <input className="input" placeholder="Label, e.g. Company's PAN No." value={l.label} onChange={(e) => setBillIds((ls) => ls.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))} aria-label="Label" />
+                    <input className="input" placeholder="Value" value={l.value} onChange={(e) => setBillIds((ls) => ls.map((x, k) => (k === i ? { ...x, value: e.target.value } : x)))} aria-label="Value" />
+                    <button type="button" className="icon-btn danger" title="Delete" onClick={() => setBillIds((ls) => ls.filter((_, k) => k !== i))}><Trash2 size={15} /></button>
                   </div>
                 ))}
               </div>

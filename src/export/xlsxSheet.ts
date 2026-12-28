@@ -84,9 +84,13 @@ export interface InvoiceData {
   /** Terms & Condition lines printed above the signatures (the bill layout; the purchase layout carries its own) */
   terms?: string[];
   gstWords?: string;
+  /** Sales Bill: optional E-Way Bill number, printed with the head details */
+  eway?: string;
+  /** Sales Bill: "Label : value" lines printed bottom-left instead of the customer signature */
+  leftLines?: string[];
   /** Purchase Bill: the full purchase-bill table (Product, HSN, Qty, Rate, Disc, Taxable, GST %, Central / State tax, Net), the total row, round off and the terms */
   purchase?: { tags: [string, string]; companyGstin: string; igst: boolean; roundOff: number; terms: string[]; /** false = no Qty / Rate / Disc columns (a note without stock) */ showQty?: boolean; /** 'single' = one Tax Amount column (the Purchase Bill form keeps only the tax per line); default = Central + State/UT, or one Integrated column */ taxMode?: 'single'; nameHead?: string; /** the Note box (credit note remarks); none when empty */ noteText?: string };
-  items: { name: string; hsn?: string; qty: number; rate: number; amount: number; taxRate?: number; tax?: number; net?: number; disc?: number; central?: number; state?: number }[];
+  items: { name: string; hsn?: string; unit?: string; qty: number; rate: number; amount: number; taxRate?: number; tax?: number; net?: number; disc?: number; central?: number; state?: number }[];
   totals: { label: string; value: number }[];
   grandTotal: number;
   words: string;

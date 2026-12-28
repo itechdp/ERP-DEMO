@@ -11,7 +11,8 @@ import { placeOf, billPaidMap, billSettle, billTotals, earliestDate, inr, lineEx
 import { addDays, dateOf, defaultVoucherDate, inFy, useFy } from '../fy';
 import { ACC_FORMS, billSpec } from '../print';
 import { ComboBox } from '../ComboBox';
-import { deleteEntry, deleteItem, fetchBillItems, fetchDraft, saveBill, saveDraftEdits, saveItem, useItems } from '../service';
+import { useUnits } from '../../units/useUnits';
+import { DEFAULT_CHARGES, deleteEntry, deleteItem, fetchBillItems, fetchDraft, saveBill, saveChargeType, saveDraftEdits, saveItem, useChargeTypes, useItems } from '../service';
 import type { Bill, BillKind, Draft, Item } from '../types';
 import { AccountPicker, nextAccNo, BooksGate, FyDateHint, FySelector, av, goBack, useAccBooks } from '../components';
 
@@ -49,7 +50,7 @@ export function BillList({ kind }: { kind: BillKind }) {
   const paidMap = useMemo(() => (books ? billPaidMap(books) : new Map<number, number>()), [books]);
   const pg = usePaged(rows, `${kind}${q}${fy.startYear}${typeTab}`);
   const total = rows.reduce((s, r) => s + r.total, 0);
-  const printOf = async (b: Bill, u: string) => billSpec(b, await fetchBillItems(b.id), books?.accounts.find((a) => a.id === b.account), u);
+  const printOf = async (b: Bill, u: string) => billSpec(b, await fetchBillItems(b.id), books?.accounts.find((a) => a.id === b.account), u, books?.accounts.find((a) => a.id === Number(b.shipTo)));
   return (
     <>
       <PageHeader
@@ -192,9 +193,11 @@ export function BillList({ kind }: { kind: BillKind }) {
 }
 
 // ------------------------------------------------------------------ form ---
-type Row = { key: string; pick?: string; itemId: number | null; itemName: string; hsnCode: string; qty: string; rate: string; gstType: 'CGST/SGST' | 'IGST'; taxRate: string };
+type Row = { key: string; pick?: string; itemId: number | null; itemName: string; hsnCode: string; qty: string; unit: string; rate: string; gstType: 'CGST/SGST' | 'IGST'; taxRate: string };
 let seq = 0;
-const emptyRow = (): Row => ({ key: `r${++seq}`, itemId: null, itemName: '', hsnCode: '', qty: '1', rate: '', gstType: 'CGST/SGST', taxRate: '0' });
+/** the company is in Gujarat: same state = CGST + SGST, another state = IGST */
+const gstFor = (state?: string): 'CGST/SGST' | 'IGST' => (state?.trim() && !/^gujarat$/i.test(state.trim()) ? 'IGST' : 'CGST/SGST');
+const emptyRow = (): Row => ({ key: `r${++seq}`, itemId: null, itemName: '', hsnCode: '', qty: '1', unit: '', rate: '', gstType: 'CGST/SGST', taxRate: '0' });
 const DEFAULT_CREDIT_DAYS = 7;
 const PRESET_DAYS = ['0', '7', '15', '30', '45', '60', '90'];
 
@@ -221,7 +224,14 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
   const [account, setAccount] = useState<number | null>(null);
   const [date, setDate] = useState(defaultVoucherDate(fy));
   const [refNo, setRefNo] = useState('');
+  const [ewayBillNo, setEwayBillNo] = useState(''); // Sales Bill: optional
+  const [billNo, setBillNo] = useState(''); // Purchase Bill: the supplier's invoice number, typed by hand
+  const [charges, setCharges] = useState<{ key: string; name: string; amount: string }[]>([]); // other charges added to the total
+  const { types: chargeTypes, reload: reloadChargeTypes } = useChargeTypes();
+  const chargeList = chargeTypes.some((c) => c.active) ? chargeTypes.filter((c) => c.active).map((c) => c.name) : DEFAULT_CHARGES;
+  const unitCodes = useUnits().all.filter((u) => u.active).map((u) => u.code);
   const [shipOn, setShipOn] = useState(false); // the Ship To address is optional
+  const [shipAcct, setShipAcct] = useState<number | null>(null); // the customer it is sent to; none picked = the Bill To customer
   const [rows, setRows] = useState<Row[]>([emptyRow()]);
   const [discount, setDiscount] = useState('');
   const [creditDays, setCreditDays] = useState(id ? '' : String(DEFAULT_CREDIT_DAYS));
@@ -242,9 +252,12 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
         setDate(record.date);
         setRefNo(record.refNo);
         setShipOn(!!record.shipTo);
+        setEwayBillNo(record.ewayBillNo);
+        setCharges(record.otherCharges.map((c) => ({ key: `c${++seq}`, name: c.name, amount: String(c.amount) })));
+        setShipAcct(/^\d+$/.test(record.shipTo) ? Number(record.shipTo) : null);
         setDiscount(record.discount ? String(record.discount) : '');
         setCreditDays(record.creditDays != null ? String(record.creditDays) : '');
-        setRows(its.length ? its.map((i) => ({ key: `r${++seq}`, itemId: i.itemId, itemName: i.itemName, hsnCode: i.hsnCode, qty: String(i.qty), rate: String(i.rate), gstType: i.gstType, taxRate: String(i.taxRate) })) : [emptyRow()]);
+        setRows(its.length ? its.map((i) => ({ key: `r${++seq}`, itemId: i.itemId, itemName: i.itemName, hsnCode: i.hsnCode, qty: String(i.qty), unit: i.unit, rate: String(i.rate), gstType: i.gstType, taxRate: String(i.taxRate) })) : [emptyRow()]);
         setLoaded(true);
       })
       .catch((e) => toast({ kind: 'error', title: 'Could not load the bill', message: e instanceof Error ? e.message : String(e) }));
@@ -268,7 +281,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
         if (d.date) setDate(d.date);
         setRefNo(d.refNo);
         setDiscount(d.discount ? String(d.discount) : '');
-        if (d.items.length) setRows(d.items.map((i) => ({ key: `r${++seq}`, itemId: Number(i.itemId) || null, itemName: i.itemName, hsnCode: i.hsnCode || '', qty: String(i.qty ?? '1'), rate: String(i.rate ?? ''), gstType: i.gstType === 'IGST' ? 'IGST' : 'CGST/SGST', taxRate: String(i.taxRate ?? '0') })));
+        if (d.items.length) setRows(d.items.map((i) => ({ unit: '', key: `r${++seq}`, itemId: Number(i.itemId) || null, itemName: i.itemName, hsnCode: i.hsnCode || '', qty: String(i.qty ?? '1'), rate: String(i.rate ?? ''), gstType: i.gstType === 'IGST' ? 'IGST' : 'CGST/SGST', taxRate: String(i.taxRate ?? '0') })));
         setLoaded(true);
       })
       .catch((e) => toast({ kind: 'error', title: 'Could not open the draft', message: e instanceof Error ? e.message : String(e) }));
@@ -276,7 +289,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
 
   const accounts = books?.accounts ?? [];
   const accountObj = accounts.find((a) => a.id === account);
-  const totals = billTotals(rows, discount);
+  const totals = billTotals(rows, discount, charges);
   const creditNum = creditDays.trim() === '' ? null : Math.max(0, Math.floor(Number(creditDays) || 0));
   const due = payMode === 'Debit' && creditNum != null && date ? addDays(date, creditNum) : '';
   const activeItems = itemList.filter((i) => i.active);
@@ -289,6 +302,11 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
     setAccount(v);
     const a = accounts.find((x) => x.id === v);
     if (a && a.creditDays != null && mode === 'new') setCreditDays(String(a.creditDays));
+    // a party in Gujarat (or with no state yet) is CGST/SGST; a party in any other state is IGST
+    if (mode === 'new' && a) {
+      const g = gstFor(a.state);
+      setRows((rs) => rs.map((r) => ({ ...r, gstType: g })));
+    }
   };
   const pickItem = (key: string, v: string) => {
     if (v.startsWith('p:')) {
@@ -298,7 +316,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
     }
     const it = itemList.find((i) => i.id === Number(v.slice(2)));
     if (!it) return setRow(key, { itemId: null, pick: '' });
-    setRow(key, { itemId: it.id, pick: v, itemName: it.name, hsnCode: it.hsnCode, rate: String(cfg.rateOf(it)), taxRate: String(it.taxRate) });
+    setRow(key, { itemId: it.id, pick: v, itemName: it.name, hsnCode: it.hsnCode, unit: it.unit || '', rate: String(cfg.rateOf(it)), taxRate: String(it.taxRate) });
   };
   // one box: choose from the list, or type a new name; an exact match fills HSN / rate / tax
   const typeItem = (key: string, text: string) => {
@@ -315,14 +333,18 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
     if (rate != null) setRow(r.key, { rate }, true);
   };
 
-  const payload = () => ({ billType, shipTo: kind === 'sales' && shipOn ? 'Same as Bill To' : '', mode: payMode, account: payMode === 'Debit' ? account : null, date, refNo, discount, creditDays: payMode === 'Debit' ? creditDays : '', items: rows.filter((r) => r.itemName.trim()).map((r) => ({ itemId: r.itemId, itemName: r.itemName.trim(), hsnCode: r.hsnCode, qty: r.qty, rate: r.rate, gstType: r.gstType, taxRate: r.taxRate })) });
+  const payload = () => ({ billNo, ewayBillNo, otherCharges: charges.filter((c) => num(c.amount) > 0).map((c) => ({ name: c.name, amount: c.amount })), billType, shipTo: kind === 'sales' && shipOn ? (shipAcct != null ? String(shipAcct) : 'Same as Bill To') : '', mode: payMode, account: payMode === 'Debit' ? account : null, date, refNo, discount, creditDays: payMode === 'Debit' ? creditDays : '', items: rows.filter((r) => r.itemName.trim()).map((r) => ({ itemId: r.itemId, itemName: r.itemName.trim(), hsnCode: r.hsnCode, qty: r.qty, unit: r.unit, rate: r.rate, gstType: r.gstType, taxRate: r.taxRate })) });
 
   const save = async () => {
     if (payMode === 'Debit' && !account) return toast({ kind: 'error', title: 'Please select an account for a Debit bill' });
+    if (kind === 'purchase' && mode !== 'edit' && !billNo.trim()) return toast({ kind: 'error', title: 'Enter the supplier\'s bill number' });
     if (!rows.some((r) => r.itemName.trim())) return toast({ kind: 'error', title: 'Add at least one item' });
     setBusy(true);
     try {
       const r = await saveBill(kind, mode === 'edit' ? id : null, payload(), draftId);
+      // a charge typed on the bill joins the master list
+      const fresh = charges.filter((c) => num(c.amount) > 0 && c.name.trim() && !chargeList.some((x) => x.toLowerCase() === c.name.trim().toLowerCase()));
+      if (fresh.length) await Promise.all(fresh.map((c) => saveChargeType(null, c.name, true).catch(() => undefined))).then(() => reloadChargeTypes());
       toast({ kind: 'success', title: `${label} ${r.voucher_no} saved`, message: draftId ? 'The draft is approved and recorded in the books.' : undefined });
       leave();
     } catch (e) {
@@ -356,7 +378,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
         subtitle={draft ? `Proposed from ${draft.sourceRef} (expected total ${inr(draft.amount)}) — check the items and tax, then save to approve.` : undefined}
         actions={
           <>
-            {isView && record && <DocButtons letterhead={kind === 'sales'} build={async (u) => billSpec(record, await fetchBillItems(record.id), accountObj, u)} />}
+            {isView && record && <DocButtons letterhead={kind === 'sales'} build={async (u) => billSpec(record, await fetchBillItems(record.id), accountObj, u, books?.accounts.find((a) => a.id === Number(record.shipTo)))} />}
             <button className="btn" onClick={leave}>
               <ArrowLeft size={15} /> Back
             </button>
@@ -398,9 +420,15 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                       <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
                       <FyDateHint date={date} />
                     </Field>
-                    <Field label="Bill Number (Auto)">
-                      <div className="acct-auto" title="Given when you save"><b className="mono">{record ? record.no : nextAccNo((books?.bills ?? []).map((b) => b.no), kind === 'sales' ? (billType === 'Job Work' ? 'JB-' : 'SB-') : 'PB-', date)}</b></div>
-                    </Field>
+                    {kind === 'purchase' && !record ? (
+                      <Field label="Bill Number" required hint="The supplier's invoice number.">
+                        <input className="input" value={billNo} onChange={(e) => setBillNo(e.target.value)} placeholder="e.g. 676" />
+                      </Field>
+                    ) : (
+                      <Field label={record ? 'Bill Number' : 'Bill Number (Auto)'}>
+                        <div className="acct-auto" title="Given when you save"><b className="mono">{record ? record.no : nextAccNo((books?.bills ?? []).map((b) => b.no), kind === 'sales' ? (billType === 'Job Work' ? 'JB-' : 'SB-') : 'PB-', date)}</b></div>
+                      </Field>
+                    )}
                     {payMode === 'Debit' && (
                       <Field label={kind === 'sales' ? 'Select Customer Account' : 'Select Supplier Account'} required hint={accountObj ? [accountObj.gstinNo && `GSTIN ${accountObj.gstinNo}`, [accountObj.city, accountObj.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || undefined : undefined}>
                         <AccountPicker accounts={accounts} value={account} onChange={pickAccount} disabled={isView} />
@@ -421,11 +449,21 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                       </Field>
                     )}
                     {kind === 'sales' && (
-                      <Field label="Ship To" hint={shipOn ? 'SHIP TO is printed next to BILL TO, with the customer\'s address.' : 'Off — the bill prints only BILL TO.'}>
+                      <Field label="E-Way Bill No." hint="Optional — printed on the bill when filled.">
+                        <input className="input" value={ewayBillNo} disabled={isView} onChange={(e) => setEwayBillNo(e.target.value)} placeholder="E-Way Bill number" />
+                      </Field>
+                    )}
+                    {kind === 'sales' && (
+                      <Field label="Ship To" hint={shipOn ? 'SHIP TO is printed next to BILL TO — pick the customer the goods are sent to.' : 'Off — the bill prints only BILL TO.'}>
                         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: isView ? 'default' : 'pointer' }}>
                           <input type="checkbox" checked={shipOn} disabled={isView} onChange={(e) => setShipOn(e.target.checked)} />
                           <span>Print Ship To address</span>
                         </label>
+                        {shipOn && (
+                          <div style={{ marginTop: 8 }}>
+                            <AccountPicker accounts={accounts} value={shipAcct ?? account} onChange={(id) => setShipAcct(id)} disabled={isView} placeholder="Select the customer it is shipped to" />
+                          </div>
+                        )}
                       </Field>
                     )}
                   </div>
@@ -434,7 +472,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                     <div className="acct-panel-h" style={{ justifyContent: 'space-between' }}>
                       <span>Items</span>
                       {!isView && (
-                        <button type="button" className="btn-link" onClick={() => setRows((rs) => [...rs, emptyRow()])}>
+                        <button type="button" className="btn-link" onClick={() => setRows((rs) => [...rs, { ...emptyRow(), gstType: accountObj ? gstFor(accountObj.state) : 'CGST/SGST' }])}>
                           <Plus size={14} /> Add Item
                         </button>
                       )}
@@ -446,6 +484,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                             <th style={{ minWidth: 200 }}>Item</th>
                             <th>HSN</th>
                             <th className="r">Qty</th>
+                            <th>Unit</th>
                             <th className="r">Rate (Excl. Tax)</th>
                             <th>GST</th>
                             <th>Tax %</th>
@@ -466,6 +505,12 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                               </td>
                               <td>
                                 <input style={{ width: 80, textAlign: 'right' }} type="number" min={0} step="any" value={r.qty} onChange={(e) => setRow(r.key, { qty: e.target.value })} aria-label="Quantity" />
+                              </td>
+                              <td>
+                                <select value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} aria-label="Unit" style={{ minWidth: 84 }}>
+                                  <option value="">—</option>
+                                  {[...new Set([...(r.unit ? [r.unit] : []), ...unitCodes])].map((u) => <option key={u} value={u}>{u}</option>)}
+                                </select>
                               </td>
                               <td>
                                 <input style={{ width: 110, textAlign: 'right' }} type="number" min={0} step="0.01" value={r.rate} onChange={(e) => setRow(r.key, { rate: e.target.value })} aria-label="Rate" />
@@ -518,6 +563,21 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                       <span className="muted">Discount</span>
                       <input className="input" type="number" min={0} step="0.01" placeholder="0.00" value={discount} onChange={(e) => setDiscount(e.target.value)} aria-label="Discount" />
                     </div>
+                    {charges.map((c) => (
+                      <div key={c.key} style={{ alignItems: 'center', gap: 8 }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <ComboBox value={c.name} onChange={(v) => setCharges((l) => l.map((x) => (x.key === c.key ? { ...x, name: v } : x)))} options={chargeList.map((t) => ({ value: t }))} placeholder="Charge type…" ariaLabel="Charge type" addLabel="Add new charge type" onAdd={(name) => void saveChargeType(null, name, true).then(() => reloadChargeTypes()).catch(() => undefined)} />
+                        </div>
+                        <input className="input" style={{ maxWidth: 130 }} type="number" min={0} step="0.01" placeholder="0.00" value={c.amount} disabled={isView} onChange={(e) => setCharges((l) => l.map((x) => (x.key === c.key ? { ...x, amount: e.target.value } : x)))} aria-label="Charge amount" />
+                        {!isView && <button type="button" className="icon-btn danger" title="Remove" onClick={() => setCharges((l) => l.filter((x) => x.key !== c.key))}><Trash2 size={15} /></button>}
+                      </div>
+                    ))}
+                    {!isView && (
+                      <div>
+                        <button type="button" className="btn btn-sm" onClick={() => setCharges((l) => [...l, { key: `c${++seq}`, name: '', amount: '' }])}><Plus size={14} /> Add Charges</button>
+                        <a className="text-xs muted" style={{ marginLeft: 10, cursor: 'pointer' }} onClick={() => go(av('charge-types'))}>Edit charge types</a>
+                      </div>
+                    )}
                     <div className="big">
                       <span>Total Amount</span>
                       <span className="num">{inr(totals.total)}</span>

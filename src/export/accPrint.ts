@@ -37,6 +37,8 @@ body{font-family:Arial,Helvetica,sans-serif;color:#1f2937;margin:0}
 .ac .words{font-size:12.5px;margin:4px 0}
 .ac .sg{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:auto;padding-top:16px;font-weight:700;font-size:12.5px;page-break-inside:avoid;break-inside:avoid}
 .ac .sg div{height:64px;display:flex;flex-direction:column;justify-content:space-between}
+.ac .sg .ids{display:flex;flex-direction:column;gap:3px;font-size:12.5px}
+.ac .sg .ids span{display:block}
 .ac .sg .fo{font-weight:400;font-size:11px}
 .ac .sg div:last-child{align-items:flex-end;text-align:right}
 .ac .lt{width:100%;border-collapse:collapse;margin-top:6px}
@@ -129,7 +131,7 @@ export function invoiceHtml(_spec: SheetSpec, inv: InvoiceData, letterhead = fal
   const party = (p: { label: string; lines: string[] }) => `<div><div class="h">${esc(p.label)}</div>${p.lines.map((l) => `<div class="ln">${esc(l)}</div>`).join('')}</div>`;
   const meta = inv.meta
     ? inv.meta.map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join('')
-    : [`<div><b>${esc(inv.noLabel)}:</b> ${esc(inv.no)}</div>`, inv.placeOfSupply ? `<div><b>Place of Supply:</b> ${esc(inv.placeOfSupply)}</div>` : '<div></div>', `<div><b>${esc(inv.dateLabel)}:</b> ${esc(inv.date)}</div>`, inv.extra ? `<div><b>${esc(inv.extra[0])}:</b> ${esc(inv.extra[1])}</div>` : ''].join('');
+    : [`<div><b>${esc(inv.noLabel)}:</b> ${esc(inv.no)}</div>`, inv.placeOfSupply ? `<div><b>Place of Supply:</b> ${esc(inv.placeOfSupply)}</div>` : '<div></div>', `<div><b>${esc(inv.dateLabel)}:</b> ${esc(inv.date)}</div>`, inv.extra ? `<div><b>${esc(inv.extra[0])}:</b> ${esc(inv.extra[1])}</div>` : '', ...(inv.eway ? [`<div><b>E-Way Bill No.:</b> ${esc(inv.eway)}</div>`] : [])].join('');
   const head = inv.taxCols
     ? '<th style="width:5%">No.</th><th>Description</th><th style="width:12%">HSN / SAC</th><th class="r" style="width:15%">Taxable Amount</th><th class="r" style="width:8%">GST %</th><th class="r" style="width:14%">Tax Amount</th><th class="r" style="width:16%">Net Amount</th>'
     : '<th style="width:6%">No.</th><th>Description</th><th class="r" style="width:12%">Qty</th><th class="r" style="width:16%">Rate</th><th class="r" style="width:18%">Amount</th>';
@@ -137,7 +139,7 @@ export function invoiceHtml(_spec: SheetSpec, inv: InvoiceData, letterhead = fal
     .map((i, k) =>
       inv.taxCols
         ? `<tr><td>${k + 1}</td><td>${esc(i.name)}</td><td>${esc(i.hsn ?? '')}</td><td class="r">${inr(i.amount)}</td><td class="r">${i.taxRate ?? 0}</td><td class="r">${inr(i.tax ?? 0)}</td><td class="r">${inr(i.net ?? i.amount)}</td></tr>`
-        : `<tr><td>${k + 1}</td><td>${esc(i.name)}${i.hsn ? `<div class="sub">HSN: ${esc(i.hsn)}</div>` : ''}</td><td class="r">${qty(i.qty)}</td><td class="r">${inr(i.rate)}</td><td class="r">${inr(i.amount)}</td></tr>`,
+        : `<tr><td>${k + 1}</td><td>${esc(i.name)}${i.hsn ? `<div class="sub">HSN: ${esc(i.hsn)}</div>` : ''}</td><td class="r">${qty(i.qty)}${i.unit ? ` ${esc(i.unit)}` : ''}</td><td class="r">${inr(i.rate)}</td><td class="r">${inr(i.amount)}</td></tr>`,
     )
     .join('');
   return `<div class="ac">
@@ -157,7 +159,7 @@ export function invoiceHtml(_spec: SheetSpec, inv: InvoiceData, letterhead = fal
   <div class="words"><b>${inv.taxCols ? 'Bill Amount' : 'Amount in Words'}:</b> ${esc(inv.words)}</div>
   <div class="thin"></div>
   ${inv.terms?.length ? `<div class="terms"><b>Terms &amp; Condition :</b>${inv.terms.map((t, i) => `<div>${i + 1}. ${esc(t)}</div>`).join('')}</div>` : ''}
-  <div class="sg"><div><span></span><span>${esc(inv.leftSign)}</span></div><div><span class="fo">For ${esc(getCompany().name)}</span><span>Authorised Signatory</span></div></div>
+  <div class="sg"><div>${inv.leftLines?.length ? `<span></span><span class="ids">${inv.leftLines.map((l) => `<span>${esc(l)}</span>`).join('')}</span>` : `<span></span><span>${esc(inv.leftSign)}</span>`}</div><div><span class="fo">For ${esc(getCompany().name)}</span><span>Authorised Signatory</span></div></div>
 </div>`;
 }
 

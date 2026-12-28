@@ -154,6 +154,7 @@ export interface NoteItem {
   itemName: string;
   hsnCode: string;
   qty: number;
+  unit: string;
   rate: number;
   gstType: 'CGST/SGST' | 'IGST';
   taxRate: number;
@@ -196,6 +197,10 @@ export interface Bill {
   total: number;
   creditDays: number | null;
   dueDate: string;
+  /** Sales Bill: the E-Way Bill number (optional) */
+  ewayBillNo: string;
+  /** extra charges added to the total (freight, packing …) */
+  otherCharges: { name: string; amount: number }[];
   /** a Sales Bill can be a 'Job Work' bill (migration 117); '' / 'Sales' = normal */
   billType: string;
   shipTo: string;
@@ -209,6 +214,7 @@ export interface BillItem {
   itemName: string;
   hsnCode: string;
   qty: number;
+  unit: string;
   rate: number;
   gstType: 'CGST/SGST' | 'IGST';
   taxRate: number;
