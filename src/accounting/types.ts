@@ -140,6 +140,9 @@ export interface Voucher {
   origInvoiceDate: string;
   reason: string;
   remarks: string;
+  /** Credit / Debit Note: the other document this note refers to (migration 136) */
+  docNo: string;
+  docDate: string;
   noteItems: NoteItem[];
   taxable: number;
   tax: number;
@@ -199,6 +202,10 @@ export interface Bill {
   dueDate: string;
   /** Sales Bill: the E-Way Bill number (optional) */
   ewayBillNo: string;
+  /** Sales Bill: optional vehicle number (migration 136) */
+  vehicleNo: string;
+  /** Purchase Bill remarks (migration 136) */
+  remarks: string;
   /** extra charges added to the total (freight, packing …) */
   otherCharges: { name: string; amount: number }[];
   /** a Sales Bill can be a 'Job Work' bill (migration 117); '' / 'Sales' = normal */

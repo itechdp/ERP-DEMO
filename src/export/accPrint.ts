@@ -62,7 +62,14 @@ body{font-family:Arial,Helvetica,sans-serif;color:#1f2937;margin:0}
 .ac .pt tr.tt td{font-weight:700}
 .ac .bot{display:grid;grid-template-columns:1fr 38%;gap:16px;margin-top:8px}
 .ac .terms{font-size:11.5px;margin-top:10px}
-.ac .terms div{margin:3px 0}
+.ac .terms div{margin:3px 0;white-space:pre-wrap}
+.ac .terms.large b{font-size:16px;color:#000}
+.ac .terms.large div{font-size:12px;padding-left:12px;color:#000}
+.ac .terms.italic b{font-size:12.5px;color:#000}
+.ac .terms.italic div{font-style:italic;color:#000}
+.ac .wr{display:flex;gap:10px;border-top:1px solid #000;padding:8px 4px 14px;font-size:12.5px;color:#000}
+.ac .wr b{flex:0 0 165px}
+.ac .thin.wr-end{border-top-color:#000;margin-top:0}
 .ac .sl-t{text-align:center;font-size:15px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;margin:0}
 .ac .sl-b{text-align:center;margin:6px 0 16px}
 .ac .sl-b span{display:inline-block;border:1px solid #6b7280;border-radius:99px;padding:2px 12px;font-size:10px;font-weight:700;letter-spacing:.06em}
@@ -131,7 +138,7 @@ export function invoiceHtml(_spec: SheetSpec, inv: InvoiceData, letterhead = fal
   const party = (p: { label: string; lines: string[] }) => `<div><div class="h">${esc(p.label)}</div>${p.lines.map((l) => `<div class="ln">${esc(l)}</div>`).join('')}</div>`;
   const meta = inv.meta
     ? inv.meta.map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join('')
-    : [`<div><b>${esc(inv.noLabel)}:</b> ${esc(inv.no)}</div>`, inv.placeOfSupply ? `<div><b>Place of Supply:</b> ${esc(inv.placeOfSupply)}</div>` : '<div></div>', `<div><b>${esc(inv.dateLabel)}:</b> ${esc(inv.date)}</div>`, inv.extra ? `<div><b>${esc(inv.extra[0])}:</b> ${esc(inv.extra[1])}</div>` : '', ...(inv.eway ? [`<div><b>E-Way Bill No.:</b> ${esc(inv.eway)}</div>`] : [])].join('');
+    : [`<div><b>${esc(inv.noLabel)}:</b> ${esc(inv.no)}</div>`, inv.placeOfSupply ? `<div><b>Place of Supply:</b> ${esc(inv.placeOfSupply)}</div>` : '<div></div>', `<div><b>${esc(inv.dateLabel)}:</b> ${esc(inv.date)}</div>`, inv.extra ? `<div><b>${esc(inv.extra[0])}:</b> ${esc(inv.extra[1])}</div>` : '', ...(inv.eway !== undefined ? [`<div><b>E-Way Bill No.:</b> ${esc(inv.eway)}</div>`] : []), ...(inv.vehicle !== undefined ? [`<div><b>Vehicle No.:</b> ${esc(inv.vehicle)}</div>`] : [])].join('');
   const head = inv.taxCols
     ? '<th style="width:5%">No.</th><th>Description</th><th style="width:12%">HSN / SAC</th><th class="r" style="width:15%">Taxable Amount</th><th class="r" style="width:8%">GST %</th><th class="r" style="width:14%">Tax Amount</th><th class="r" style="width:16%">Net Amount</th>'
     : '<th style="width:6%">No.</th><th>Description</th><th class="r" style="width:12%">Qty</th><th class="r" style="width:16%">Rate</th><th class="r" style="width:18%">Amount</th>';
@@ -155,10 +162,13 @@ export function invoiceHtml(_spec: SheetSpec, inv: InvoiceData, letterhead = fal
   <div class="tot">${inv.totals.map((t) => `<div><span>${esc(t.label)}:</span><span>${inr(t.value)}</span></div>`).join('')}</div>
   <div class="thin"></div>
   <div class="gt"><span>Grand Total:</span><span>${inr(inv.grandTotal)}</span></div>
-  ${inv.gstWords ? `<div class="words"><b>Total GST:</b> ${esc(inv.gstWords)}</div>` : ''}
-  <div class="words"><b>${inv.taxCols ? 'Bill Amount' : 'Amount in Words'}:</b> ${esc(inv.words)}</div>
-  <div class="thin"></div>
-  ${inv.terms?.length ? `<div class="terms"><b>Terms &amp; Condition :</b>${inv.terms.map((t, i) => `<div>${i + 1}. ${esc(t)}</div>`).join('')}</div>` : ''}
+  ${inv.boxedWords
+    ? [['GST Amount (in words)', inv.gstWords ?? ''], ['Bill Amount (in words)', inv.words]].map(([k, v]) => `<div class="wr"><b>${k} :</b><i>${esc(v)}</i></div>`).join('')
+    : `${inv.gstWords ? `<div class="words"><b>Total GST:</b> ${esc(inv.gstWords)}</div>` : ''}
+  <div class="words"><b>${inv.taxCols ? 'Bill Amount' : 'Amount in Words'}:</b> ${esc(inv.words)}</div>`}
+  ${inv.remarks ? `<div class="words" style="white-space:pre-line"><b>Remarks:</b> ${esc(inv.remarks)}</div>` : ''}
+  <div class="thin${inv.boxedWords ? ' wr-end' : ''}"></div>
+  ${inv.terms?.length ? `<div class="terms ${inv.termStyle ?? ''}"><b>${inv.termStyle === 'large' ? 'Terms &amp; Conditions' : 'Terms &amp; Condition'} :</b>${inv.terms.map((t, i) => `<div>${i + 1}. ${esc(t)}</div>`).join('')}</div>` : ''}
   <div class="sg"><div>${inv.leftLines?.length ? `<span></span><span class="ids">${inv.leftLines.map((l) => `<span>${esc(l)}</span>`).join('')}</span>` : `<span></span><span>${esc(inv.leftSign)}</span>`}</div><div><span class="fo">For ${esc(getCompany().name)}</span><span>Authorised Signatory</span></div></div>
 </div>`;
 }

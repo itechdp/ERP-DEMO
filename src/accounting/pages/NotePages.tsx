@@ -11,7 +11,7 @@ import { defaultVoucherDate, useFy } from '../fy';
 import { noteSpec } from '../print';
 import { DEFAULT_REASONS, deleteNoteReason, saveNoteReason, saveVoucher, useItems, useNoteReasons, type NoteReason } from '../service';
 import { NOTE_IMPACTS, type Account, type NoteImpact, type Voucher, type VoucherKind } from '../types';
-import { AccountPicker, BooksGate, FyDateHint, av, goBack, useAccBooks } from '../components';
+import { AccountPicker, BooksGate, FyDateHint, av, goBack, nextAccNo, useAccBooks } from '../components';
 import { ComboBox } from '../ComboBox';
 import { useUnits } from '../../units/useUnits';
 
@@ -43,7 +43,8 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
   const [impact, setImpact] = useState<NoteImpact>(credit ? 'Decrease Sales' : 'Decrease Purchase');
   const [party, setParty] = useState<number | null>(null);
   const [date, setDate] = useState(defaultVoucherDate(fy));
-  const [voucherNo, setVoucherNo] = useState(''); // typed by hand
+  const [docNo, setDocNo] = useState('');
+  const [docDate, setDocDate] = useState('');
   const [invNo, setInvNo] = useState('');
   const [invDate, setInvDate] = useState('');
   const [reason, setReason] = useState('');
@@ -59,6 +60,8 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
     setImpact((NOTE_IMPACTS as readonly string[]).includes(record.noteImpact) ? (record.noteImpact as NoteImpact) : credit ? 'Decrease Sales' : 'Decrease Purchase');
     setParty(credit ? record.from : record.to);
     setDate(record.date);
+    setDocNo(record.docNo);
+    setDocDate(record.docDate);
     setInvNo(record.origInvoiceNo || record.billNo);
     setInvDate(record.origInvoiceDate);
     setReason(record.reason);
@@ -69,7 +72,11 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
 
   const accounts = books?.accounts ?? [];
   // customers AND suppliers are offered together; the party picked decides the category
-  const partyList = accounts.filter((a) => a.group === 'Sundry Debtors' || a.group === 'Sundry Creditors');
+  // the chosen category is listed first
+  const firstGroup = category === 'Creditors' ? 'Sundry Creditors' : 'Sundry Debtors';
+  const partyList = accounts
+    .filter((a) => a.group === 'Sundry Debtors' || a.group === 'Sundry Creditors')
+    .sort((a, b) => Number(b.group === firstGroup) - Number(a.group === firstGroup));
   // the other side of the note is found by itself: the Sales Account (Credit Note) or Purchase Account (Debit Note) — a "return" account first
   const counterGroup = impact.includes('Sales') ? 'Sales Account' : 'Purchase Account';
   const counters = accounts.filter((a) => a.group === counterGroup);
@@ -108,7 +115,6 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
   };
 
   const save = async () => {
-    if (mode !== 'edit' && !voucherNo.trim()) return toast({ kind: 'error', title: 'Enter the voucher number' });
     if (!party) return toast({ kind: 'error', title: `Please select the ${category === 'Debtors' ? 'customer' : 'supplier'}` });
     if (!ledger) return toast({ kind: 'error', title: `Add an account under the group “${counterGroup}” first`, message: 'The note needs a Sales / Purchase account to post against (Account Vouchers → Account).' });
     if (party === ledger) return toast({ kind: 'error', title: 'The party and the posting account must be different' });
@@ -121,7 +127,6 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
         kind,
         mode === 'edit' ? id : null,
         {
-          voucherNo,
           from: credit ? party : ledger,
           to: credit ? ledger : party,
           amount: String(totals.total),
@@ -135,7 +140,7 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
           denomination: null,
           returnDenomination: null,
           allocations: [],
-          note: { effect, category, impact, origInvoiceNo: invNo, origInvoiceDate: invDate, reason, remarks, items: lines.filter((l) => l.itemName.trim()).map(({ itemName, hsnCode, qty, unit, rate, gstType, taxRate }) => ({ itemName, hsnCode, qty, unit, rate, gstType, taxRate })) },
+          note: { effect, category, impact, origInvoiceNo: invNo, origInvoiceDate: invDate, reason, remarks, docNo, docDate, items: lines.filter((l) => l.itemName.trim()).map(({ itemName, hsnCode, qty, unit, rate, gstType, taxRate }) => ({ itemName, hsnCode, qty, unit, rate, gstType, taxRate })) },
         },
         null,
       );
@@ -195,15 +200,9 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                         {NOTE_IMPACTS.map((x) => <option key={x}>{x}</option>)}
                       </select>
                     </Field>
-                    {record ? (
-                      <Field label="Voucher Number">
-                        <div className="acct-auto"><b className="mono">{record.no}</b></div>
-                      </Field>
-                    ) : (
-                      <Field label="Voucher Number" required>
-                        <input className="input" value={voucherNo} onChange={(e) => setVoucherNo(e.target.value)} placeholder="Type the note number" />
-                      </Field>
-                    )}
+                    <Field label="Voucher Number (Auto)">
+                      <div className="acct-auto" title="Given when you save"><b className="mono">{record ? record.no : nextAccNo((books?.vouchers ?? []).map((v) => v.no), `${short}${effect === 'Without Stock' ? 'W' : 'S'}-`, date)}</b></div>
+                    </Field>
                     <Field label="Voucher Date">
                       <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
                       <FyDateHint date={date} />
@@ -214,6 +213,12 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                   </div>
 
                   <div className="form-grid three">
+                    <Field label="Document No.">
+                      <input className="input" placeholder="Document no." value={docNo} onChange={(e) => setDocNo(e.target.value)} />
+                    </Field>
+                    <Field label="Document Date">
+                      <input className="input" type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} />
+                    </Field>
                     <Field label="Original Invoice Reference">
                       <input className="input" placeholder="Invoice no." value={invNo} onChange={(e) => setInvNo(e.target.value)} />
                     </Field>

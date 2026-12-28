@@ -225,6 +225,8 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
   const [date, setDate] = useState(defaultVoucherDate(fy));
   const [refNo, setRefNo] = useState('');
   const [ewayBillNo, setEwayBillNo] = useState(''); // Sales Bill: optional
+  const [vehicleNo, setVehicleNo] = useState(''); // Sales Bill: optional
+  const [remarks, setRemarks] = useState(''); // Purchase Bill
   const [billNo, setBillNo] = useState(''); // Purchase Bill: the supplier's invoice number, typed by hand
   const [charges, setCharges] = useState<{ key: string; name: string; amount: string }[]>([]); // other charges added to the total
   const { types: chargeTypes, reload: reloadChargeTypes } = useChargeTypes();
@@ -253,6 +255,8 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
         setRefNo(record.refNo);
         setShipOn(!!record.shipTo);
         setEwayBillNo(record.ewayBillNo);
+        setVehicleNo(record.vehicleNo);
+        setRemarks(record.remarks);
         setCharges(record.otherCharges.map((c) => ({ key: `c${++seq}`, name: c.name, amount: String(c.amount) })));
         setShipAcct(/^\d+$/.test(record.shipTo) ? Number(record.shipTo) : null);
         setDiscount(record.discount ? String(record.discount) : '');
@@ -289,6 +293,8 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
 
   const accounts = books?.accounts ?? [];
   const accountObj = accounts.find((a) => a.id === account);
+  // a Purchase Bill offers suppliers only (an already saved account stays selectable)
+  const partyAccounts = kind === 'purchase' ? accounts.filter((a) => a.group === 'Sundry Creditors' || a.id === account) : accounts;
   const totals = billTotals(rows, discount, charges);
   const creditNum = creditDays.trim() === '' ? null : Math.max(0, Math.floor(Number(creditDays) || 0));
   const due = payMode === 'Debit' && creditNum != null && date ? addDays(date, creditNum) : '';
@@ -333,7 +339,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
     if (rate != null) setRow(r.key, { rate }, true);
   };
 
-  const payload = () => ({ billNo, ewayBillNo, otherCharges: charges.filter((c) => num(c.amount) > 0).map((c) => ({ name: c.name, amount: c.amount })), billType, shipTo: kind === 'sales' && shipOn ? (shipAcct != null ? String(shipAcct) : 'Same as Bill To') : '', mode: payMode, account: payMode === 'Debit' ? account : null, date, refNo, discount, creditDays: payMode === 'Debit' ? creditDays : '', items: rows.filter((r) => r.itemName.trim()).map((r) => ({ itemId: r.itemId, itemName: r.itemName.trim(), hsnCode: r.hsnCode, qty: r.qty, unit: r.unit, rate: r.rate, gstType: r.gstType, taxRate: r.taxRate })) });
+  const payload = () => ({ billNo, ewayBillNo, vehicleNo, remarks, otherCharges: charges.filter((c) => num(c.amount) > 0).map((c) => ({ name: c.name, amount: c.amount })), billType, shipTo: kind === 'sales' && shipOn ? (shipAcct != null ? String(shipAcct) : 'Same as Bill To') : '', mode: payMode, account: payMode === 'Debit' ? account : null, date, refNo, discount, creditDays: payMode === 'Debit' ? creditDays : '', items: rows.filter((r) => r.itemName.trim()).map((r) => ({ itemId: r.itemId, itemName: r.itemName.trim(), hsnCode: r.hsnCode, qty: r.qty, unit: r.unit, rate: r.rate, gstType: r.gstType, taxRate: r.taxRate })) });
 
   const save = async () => {
     if (payMode === 'Debit' && !account) return toast({ kind: 'error', title: 'Please select an account for a Debit bill' });
@@ -431,7 +437,7 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                     )}
                     {payMode === 'Debit' && (
                       <Field label={kind === 'sales' ? 'Select Customer Account' : 'Select Supplier Account'} required hint={accountObj ? [accountObj.gstinNo && `GSTIN ${accountObj.gstinNo}`, [accountObj.city, accountObj.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || undefined : undefined}>
-                        <AccountPicker accounts={accounts} value={account} onChange={pickAccount} disabled={isView} />
+                        <AccountPicker accounts={partyAccounts} value={account} onChange={pickAccount} disabled={isView} {...(kind === 'purchase' ? { groups: ['Sundry Creditors'], placeholder: 'Select supplier…', emptyText: 'No supplier accounts — add the supplier under Purchase → Supplier Master' } : {})} />
                       </Field>
                     )}
                     {payMode === 'Debit' && (
@@ -449,8 +455,13 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                       </Field>
                     )}
                     {kind === 'sales' && (
-                      <Field label="E-Way Bill No." hint="Optional — printed on the bill when filled.">
+                      <Field label="E-Way Bill No." hint="Optional.">
                         <input className="input" value={ewayBillNo} disabled={isView} onChange={(e) => setEwayBillNo(e.target.value)} placeholder="E-Way Bill number" />
+                      </Field>
+                    )}
+                    {kind === 'sales' && (
+                      <Field label="Vehicle No." hint="Optional.">
+                        <input className="input" value={vehicleNo} disabled={isView} onChange={(e) => setVehicleNo(e.target.value)} placeholder="e.g. GJ 03 AB 1234" />
                       </Field>
                     )}
                     {kind === 'sales' && (
@@ -583,6 +594,12 @@ export function BillForm({ kind, query }: { kind: BillKind; query: URLSearchPara
                       <span className="num">{inr(totals.total)}</span>
                     </div>
                   </div>
+
+                  {kind === 'purchase' && (
+                    <Field label="Remarks" full>
+                      <textarea className="input" placeholder="Any remarks about this purchase…" value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+                    </Field>
+                  )}
                 </div>
               </fieldset>
               <div className="form-actions">

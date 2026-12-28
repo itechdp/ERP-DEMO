@@ -86,6 +86,14 @@ export interface InvoiceData {
   gstWords?: string;
   /** Sales Bill: optional E-Way Bill number, printed with the head details */
   eway?: string;
+  /** Sales Bill: vehicle number; like `eway`, printed even when empty */
+  vehicle?: string;
+  /** Purchase Bill remarks */
+  remarks?: string;
+  /** GST amount and bill amount in words, each in its own ruled row */
+  boxedWords?: boolean;
+  /** how the Terms & Condition block is set: the Sales Bill's large heading, or the notes' italic lines */
+  termStyle?: 'large' | 'italic';
   /** Sales Bill: "Label : value" lines printed bottom-left instead of the customer signature */
   leftLines?: string[];
   /** Purchase Bill: the full purchase-bill table (Product, HSN, Qty, Rate, Disc, Taxable, GST %, Central / State tax, Net), the total row, round off and the terms */

@@ -35,14 +35,14 @@ const toVoucher = (r: Row): Voucher => ({
   id: n(r.id), kind: s(r.kind) as VoucherKind, no: s(r.voucher_no), date: s(r.voucher_date), from: n(r.from_account_id), to: n(r.to_account_id), amount: n(r.amount),
   narration: s(r.narration), refNo: s(r.ref_no), billNo: s(r.bill_no), chequeNo: s(r.cheque_no), chequeDate: s(r.cheque_date), txnType: s(r.txn_type), drawnOn: s(r.drawn_on),
   denomination: denom(r.denomination), returnDenomination: denom(r.return_denomination), changeAmount: nOrNull(r.change_amount),
-  noteEffect: s(r.note_effect), noteCategory: s(r.note_category), noteImpact: s(r.note_impact), origInvoiceNo: s(r.orig_invoice_no), origInvoiceDate: s(r.orig_invoice_date), reason: s(r.reason), remarks: s(r.remarks),
+  noteEffect: s(r.note_effect), noteCategory: s(r.note_category), noteImpact: s(r.note_impact), origInvoiceNo: s(r.orig_invoice_no), origInvoiceDate: s(r.orig_invoice_date), reason: s(r.reason), remarks: s(r.remarks), docNo: s(r.doc_no), docDate: s(r.doc_date),
   noteItems: Array.isArray(r.note_items) ? (r.note_items as Row[]).map((i): NoteItem => ({ itemName: s(i.item_name), hsnCode: s(i.hsn_code), qty: n(i.qty), unit: s(i.unit), rate: n(i.rate), gstType: i.gst_type === 'IGST' ? 'IGST' : 'CGST/SGST', taxRate: n(i.tax_rate), taxable: n(i.taxable), tax: n(i.tax), total: n(i.total) })) : [],
   taxable: n(r.taxable_amount), tax: n(r.tax_amount), createdBy: s(r.created_by), createdAt: s(r.created_at),
 });
 const toBill = (r: Row): Bill => ({
   id: n(r.id), kind: s(r.kind) as BillKind, no: s(r.bill_no), date: s(r.bill_date), mode: s(r.payment_mode) as Bill['mode'], account: nOrNull(r.account_id), partyName: s(r.party_name),
   refNo: s(r.ref_no), taxable: n(r.taxable_amount), tax: n(r.tax_amount), discount: n(r.discount_amount), total: n(r.total_amount), creditDays: nOrNull(r.credit_days),
-  dueDate: s(r.due_date), billType: s(r.bill_type), shipTo: s(r.ship_to), ewayBillNo: s(r.eway_bill_no), otherCharges: Array.isArray(r.other_charges) ? (r.other_charges as Row[]).map((c) => ({ name: s(c.name), amount: n(c.amount) })) : [], createdBy: s(r.created_by), createdAt: s(r.created_at),
+  dueDate: s(r.due_date), billType: s(r.bill_type), shipTo: s(r.ship_to), ewayBillNo: s(r.eway_bill_no), vehicleNo: s(r.vehicle_no), remarks: s(r.remarks), otherCharges: Array.isArray(r.other_charges) ? (r.other_charges as Row[]).map((c) => ({ name: s(c.name), amount: n(c.amount) })) : [], createdBy: s(r.created_by), createdAt: s(r.created_at),
 });
 const toExchange = (r: Row): CashExchange => ({
   id: n(r.id), no: s(r.voucher_no), date: s(r.exchange_date), cashAccount: n(r.cash_account_id), amount: n(r.amount), given: denom(r.given_denomination),
@@ -188,8 +188,6 @@ export const deleteAccount = (id: number) => changed(rpc<void>('acc_delete_accou
 
 // ------------------------------------------------------------ vouchers ---
 export interface VoucherInput {
-  /** typed by hand (Credit / Debit Note number) */
-  voucherNo?: string;
   from: number | null;
   to: number | null;
   amount: string;
@@ -213,6 +211,8 @@ export interface VoucherInput {
     origInvoiceDate: string;
     reason: string;
     remarks: string;
+    docNo: string;
+    docDate: string;
     items: { itemName: string; hsnCode: string; qty: string; unit?: string; rate: string; gstType: 'CGST/SGST' | 'IGST'; taxRate: string }[];
   };
 }
@@ -222,9 +222,9 @@ export const saveVoucher = (kind: VoucherKind, id: number | null, v: VoucherInpu
       p_kind: kind,
       p_id: id,
       p: {
-        voucher_no: v.voucherNo ?? '', from_account_id: v.from, to_account_id: v.to, amount: v.amount, voucher_date: v.date || null, narration: v.narration, ref_no: v.refNo, bill_no: v.billNo,
+        from_account_id: v.from, to_account_id: v.to, amount: v.amount, voucher_date: v.date || null, narration: v.narration, ref_no: v.refNo, bill_no: v.billNo,
         cheque_no: v.chequeNo, txn_type: v.txnType, drawn_on: v.drawnOn, denomination: v.denomination, return_denomination: v.returnDenomination,
-        ...(v.note ? { note: { effect: v.note.effect, category: v.note.category, impact: v.note.impact, orig_invoice_no: v.note.origInvoiceNo, orig_invoice_date: v.note.origInvoiceDate || null, reason: v.note.reason, remarks: v.note.remarks, items: v.note.items.map((i) => ({ item_name: i.itemName, hsn_code: i.hsnCode, qty: i.qty, unit: i.unit ?? '', rate: i.rate, gst_type: i.gstType, tax_rate: i.taxRate })) } } : {}),
+        ...(v.note ? { note: { effect: v.note.effect, category: v.note.category, impact: v.note.impact, orig_invoice_no: v.note.origInvoiceNo, orig_invoice_date: v.note.origInvoiceDate || null, reason: v.note.reason, remarks: v.note.remarks, doc_no: v.note.docNo, doc_date: v.note.docDate || null, items: v.note.items.map((i) => ({ item_name: i.itemName, hsn_code: i.hsnCode, qty: i.qty, unit: i.unit ?? '', rate: i.rate, gst_type: i.gstType, tax_rate: i.taxRate })) } } : {}),
         ...(v.allocations ? { allocations: v.allocations.map((a) => ({ bill_id: a.billId, amount: a.amount })) } : {}),
       },
       p_draft_id: draftId ?? null,
@@ -263,6 +263,8 @@ export interface BillInput {
   /** typed by hand (Purchase Bill: the supplier's invoice number) */
   billNo?: string;
   ewayBillNo?: string;
+  vehicleNo?: string;
+  remarks?: string;
   otherCharges?: { name: string; amount: string }[];
   items: { itemId: number | null; itemName: string; hsnCode: string; qty: string; unit?: string; rate: string; gstType: 'CGST/SGST' | 'IGST'; taxRate: string }[];
 }
@@ -272,7 +274,7 @@ export const saveBill = (kind: BillKind, id: number | null, b: BillInput, draftI
       p_kind: kind,
       p_id: id,
       p: {
-        payment_mode: b.mode, account_id: b.account, bill_date: b.date || null, ref_no: b.refNo, discount: b.discount, credit_days: b.creditDays, bill_type: b.billType ?? 'Sales', ship_to: b.shipTo ?? '', bill_no: b.billNo ?? '', eway_bill_no: b.ewayBillNo ?? '', other_charges: (b.otherCharges ?? []).filter((c) => Number(c.amount) > 0).map((c) => ({ name: c.name.trim() || 'Other Charges', amount: c.amount })),
+        payment_mode: b.mode, account_id: b.account, bill_date: b.date || null, ref_no: b.refNo, discount: b.discount, credit_days: b.creditDays, bill_type: b.billType ?? 'Sales', ship_to: b.shipTo ?? '', bill_no: b.billNo ?? '', eway_bill_no: b.ewayBillNo ?? '', vehicle_no: b.vehicleNo ?? '', remarks: b.remarks ?? '', other_charges: (b.otherCharges ?? []).filter((c) => Number(c.amount) > 0).map((c) => ({ name: c.name.trim() || 'Other Charges', amount: c.amount })),
         items: b.items.map((i) => ({ item_id: i.itemId, item_name: i.itemName, hsn_code: i.hsnCode, qty: i.qty, unit: i.unit ?? '', rate: i.rate, gst_type: i.gstType, tax_rate: i.taxRate })),
       },
       p_draft_id: draftId ?? null,

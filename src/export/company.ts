@@ -28,8 +28,13 @@ export interface CompanyProfile {
 
 /** what was printed before the terms became a setting (kept until migration 129 is run) */
 export const DEFAULT_TERMS: CompanyTerm[] = [
-  { text: "Subject to 'SHAPAR' Jurisdiction only.", docs: ['purchase_bill', 'credit_note', 'debit_note'] },
+  { text: "Subject to 'SHAPAR' Jurisdiction only.", docs: ['purchase_bill'] },
+  { text: 'Goods once sold will not be taken back.', docs: ['sales_bill'] },
+  { text: 'Interest @18% p.a. will be charged if payment is not received within Due date', docs: ['sales_bill'] },
+  { text: 'Our risk and responsibility ceases as soon as the material leaves our premises.', docs: ['sales_bill'] },
+  { text: 'Subject To SHAPAR Jurisdiction Only.   E. & O.E.', docs: ['sales_bill'] },
   { text: 'Goods once sold will not be taken back.', docs: ['credit_note', 'debit_note'] },
+  { text: "\"Subject to 'SHAPAR' Jurisdiction only.   E.&.O.E\"", docs: ['credit_note', 'debit_note'] },
 ];
 
 export const DEFAULT_COMPANY: CompanyProfile = {

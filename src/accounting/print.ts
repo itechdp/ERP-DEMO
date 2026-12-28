@@ -22,6 +22,8 @@ const ACC_FORMS_RAW: Record<string, FormFormat> = {
 export const ACC_FORMS: Record<string, FormFormat> = Object.fromEntries(Object.entries(ACC_FORMS_RAW).map(([k, f]) => [k, { ...f, company: true }]));
 
 const d = (iso?: string | null) => (iso ? dmy(iso) : '');
+/** "… Only" without the word Rupees, as the invoice and note forms write it */
+const plainWords = (n: number) => amountInWords(n).replace(/ Rupees Only$/, ' Only');
 const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, '-');
 
 function denomRows(p: Denomination | null): { cells: SheetValue[] }[] {
@@ -152,7 +154,8 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
   const sales = b.kind === 'sales';
   const igst = items.some((i) => i.gstType === 'IGST');
   const party = b.mode === 'Cash' ? (sales ? 'Cash Customer' : 'Cash Purchase') : account?.name || b.partyName;
-  const addr = account ? [account.area, account.city, account.state, account.pincode].filter(Boolean).join(', ') : '';
+  const addrOf = (a: Account) => (sales ? [a.area, a.pincode] : [a.area, a.city, a.state, a.pincode]).filter(Boolean).join(', ');
+  const addr = account ? addrOf(account) : '';
   return {
     filename: safe(b.no),
     sheet: b.no,
@@ -162,6 +165,7 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
       [`Bill No :- ${b.no}`, `Date :- ${d(b.date)}`],
       [`${sales ? 'Bill To' : 'Supplier'} :- ${party}`, `GSTIN :- ${account?.gstinNo ?? ''}`, `Ref / Reg. No :- ${b.refNo}`],
       ...(addr || b.dueDate ? [[addr ? `Address :- ${addr}` : '', b.dueDate ? `Due Date :- ${d(b.dueDate)} (${b.creditDays ?? 0} days)` : '']] : []),
+      ...(sales ? [[`E-Way Bill No :- ${b.ewayBillNo}`, `Vehicle No :- ${b.vehicleNo}`]] : []),
     ],
     widths: [6, 30, 10, 9, 12, 14, 9, 12, 14],
     blocks: [
@@ -178,7 +182,7 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
         ],
       },
     ],
-    notes: [`Amount in words : ${amountInWords(b.total)}`],
+    notes: [`Amount in words : ${amountInWords(b.total)}`, ...(!sales && b.remarks ? [`Remarks : ${b.remarks}`] : [])],
     invoice: {
       title: sales ? (b.billType === 'Job Work' ? 'Job Work Invoice' : 'Tax Invoice') : 'Purchase',
       noLabel: 'Invoice No.',
@@ -188,7 +192,7 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
       placeOfSupply: account?.state || '',
       extra: b.dueDate ? ['Due Date', `${d(b.dueDate)}${b.creditDays != null ? ` (${b.creditDays} days)` : ''}`] : undefined,
       billTo: { label: sales ? 'BILL TO' : 'BILL FROM', lines: [`${sales ? 'Customer' : 'Supplier'} Name: ${party}`, addr && `Address: ${addr}`, account?.gstinNo && `GSTIN: ${account.gstinNo}`].filter(Boolean) as string[] },
-      shipTo: sales && b.shipTo.trim() ? (() => { const sa = shipAccount ?? account; const sAddr = sa ? [sa.area, sa.city, sa.state, sa.pincode].filter(Boolean).join(', ') : addr; return { label: 'SHIP TO', lines: [`Customer Name: ${shipAccount ? shipAccount.name : party}`, sAddr && `Address: ${sAddr}`].filter(Boolean) as string[] }; })() : undefined,
+      shipTo: sales && b.shipTo.trim() ? (() => { const sa = shipAccount ?? account; const sAddr = sa ? addrOf(sa) : addr; return { label: 'SHIP TO', lines: [`Customer Name: ${shipAccount ? shipAccount.name : party}`, sAddr && `Address: ${sAddr}`].filter(Boolean) as string[] }; })() : undefined,
       items: items.map((it) => ({ name: it.itemName, hsn: it.hsnCode, unit: it.unit, qty: it.qty, rate: it.rate, amount: it.taxable, taxRate: it.taxRate, tax: it.tax, net: it.total, central: igst ? it.tax : round2(it.tax / 2), state: igst ? 0 : round2(it.tax - round2(it.tax / 2)) })),
       totals: [
         { label: 'Subtotal', value: round2(b.taxable) },
@@ -201,9 +205,12 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
         ...b.otherCharges.map((c) => ({ label: c.name, value: round2(c.amount) })),
       ],
       grandTotal: round2(b.total),
-      words: amountInWords(b.total),
+      words: sales ? plainWords(b.total) : amountInWords(b.total),
+      ...(sales ? { gstWords: plainWords(b.tax), boxedWords: true, termStyle: 'large' as const } : {}),
       leftSign: sales ? 'Customer Signature' : 'Supplier Signature',
       eway: sales ? b.ewayBillNo : undefined,
+      vehicle: sales ? b.vehicleNo : undefined,
+      remarks: sales ? undefined : b.remarks,
       leftLines: sales ? getBillIds() : undefined,
       terms: getTerms(sales ? 'sales_bill' : 'purchase_bill'),
     },
@@ -308,6 +315,7 @@ export function noteSpec(v: Voucher, names: Record<number, string>, user: string
     info: [
       [`Voucher No :- ${v.no}`, `Date :- ${d(v.date)}`, `Type :- ${credit ? 'CN' : 'DN'} ${v.noteEffect || 'Without Stock'}`],
       [`${v.noteCategory === 'Creditors' ? 'Supplier' : 'Customer'} :- ${party ?? ''}`, `Category :- ${v.noteCategory || (credit ? 'Debtors' : 'Creditors')}`, `Ledger :- ${ledger ?? ''}`],
+      [`Document No :- ${v.docNo}`, `Document Date :- ${d(v.docDate)}`],
       [`Effect :- ${v.noteImpact || (credit ? 'Decrease Sales' : 'Decrease Purchase')}`],
       [`Original Invoice :- ${v.origInvoiceNo || v.billNo || ''}`, `Invoice Date :- ${v.origInvoiceDate ? d(v.origInvoiceDate) : ''}`, `Reason :- ${v.reason}`],
     ],
@@ -335,6 +343,8 @@ export function noteSpec(v: Voucher, names: Record<number, string>, user: string
       meta: [
         [`${credit ? 'Credit Note' : 'Debit Note'} No.`, v.no],
         [`${credit ? 'Credit Note' : 'Debit Note'} Dt.`, d(v.date)],
+        ['Document No.', v.docNo],
+        ['Document Dt.', d(v.docDate)],
         ['Original Bill No.', v.origInvoiceNo || v.billNo || ''],
         ['Original Bill Dt.', v.origInvoiceDate ? d(v.origInvoiceDate) : ''],
       ],
@@ -353,7 +363,10 @@ export function noteSpec(v: Voucher, names: Record<number, string>, user: string
         })(),
       ],
       grandTotal: round2(v.amount),
-      words: amountInWords(v.amount),
+      words: plainWords(v.amount),
+      gstWords: plainWords(v.tax),
+      boxedWords: true,
+      termStyle: 'italic',
       leftSign: 'Received By',
       terms: getTerms(credit ? 'credit_note' : 'debit_note'),
     },
