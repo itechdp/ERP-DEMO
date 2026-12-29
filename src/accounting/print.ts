@@ -2,6 +2,7 @@
 // Printouts of the accounting vouchers, in the company's document layout (src/export: one SheetSpec → Excel sheet and PDF).
 // ---------------------------------------------------------------------------
 import { dmy } from '../sales/print';
+import type { ListDoc } from '../export/docOutput';
 import type { FormFormat, SheetBlock, SheetSpec, SheetValue } from '../export/xlsxSheet';
 import { getBillIds, getTerms } from '../export/company';
 import { amountInWords, describeBalance, NOTES, round2, summarizeDenomination, type LedgerStatement } from './engine';
@@ -241,6 +242,30 @@ export function exchangeSpec(e: CashExchange, names: Record<number, string>, use
     notes: e.narration ? [`Narration : ${e.narration}`] : [],
     checkedBy: user,
     reviewedBy: e.createdBy,
+  };
+}
+
+/** the Credit Note / Debit Note list as a sheet (the register and the report share it): GST split into SGST / CGST / IGST, party GSTIN and place */
+export function noteListDoc(kind: 'credit_note' | 'debit_note', vouchers: Voucher[], accounts: Account[], title: string, fyLabel: string): ListDoc {
+  const label = kind === 'credit_note' ? 'Credit Note' : 'Debit Note';
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const rows = vouchers.map((v) => {
+    const party = byId.get(kind === 'credit_note' ? v.from : v.to);
+    const tax = round2(v.tax);
+    // IGST by the item lines; a note saved without lines goes by the party's state (the company is in Gujarat)
+    const igst = v.noteItems.length
+      ? round2(v.noteItems.filter((i) => i.gstType === 'IGST').reduce((t, i) => t + i.tax, 0))
+      : party?.state.trim() && !/^gujarat$/i.test(party.state.trim()) ? tax : 0;
+    const sgst = round2((tax - igst) / 2);
+    return {
+      date: v.date, no: v.no, type: `${label} ${v.noteEffect || 'Without Stock'}`, party: party?.name ?? '', city: party?.city ?? '', state: party?.state ?? '', gstin: party?.gstinNo ?? '',
+      taxable: v.taxable || v.amount - v.tax, sgst, cgst: round2(tax - igst - sgst), igst, gross: v.amount, noteNo: v.docNo,
+    };
+  });
+  return {
+    filename: title, title, form: ACC_FORMS.report, info: [[`FY :- ${fyLabel}`]], rows,
+    cols: [{ label: 'Voucher Date', key: 'date', kind: 'date' }, { label: 'Voucher No.', key: 'no', width: 18 }, { label: 'Voucher Type', key: 'type', width: 26 }, { label: 'Party Name', key: 'party', width: 28 }, { label: 'City Name', key: 'city', width: 16 }, { label: 'State', key: 'state', width: 16 }, { label: 'Party GSTIN', key: 'gstin', width: 19 }, { label: 'Taxable Value', key: 'taxable', kind: 'money', width: 15 }, { label: 'SGST Amount', key: 'sgst', kind: 'money' }, { label: 'CGST Amount', key: 'cgst', kind: 'money' }, { label: 'IGST Amount', key: 'igst', kind: 'money' }, { label: 'Gross Value', key: 'gross', kind: 'money' }, { label: `${label} No.`, key: 'noteNo', width: 18 }],
+    totals: ['taxable', 'sgst', 'cgst', 'igst', 'gross'],
   };
 }
 

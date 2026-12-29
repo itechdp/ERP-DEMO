@@ -1,6 +1,6 @@
-// Accounting Report — Day Book, Receivable, Payable, Balance Sheet and Profit & Loss.
+// Accounting Report — Day Book, Bank Book, Receivable, Payable, Balance Sheet and Profit & Loss.
 import { useMemo, useState } from 'react';
-import { FileMinus, AlertTriangle, ArrowLeft, BarChart3, Calendar, ChevronDown, ChevronRight, Clock, ScrollText, IndianRupee, Scale, Target, TrendingDown, TrendingUp } from 'lucide-react';
+import { FileMinus, AlertTriangle, ArrowLeft, BarChart3, Calendar, ChevronDown, ChevronRight, Clock, ScrollText, IndianRupee, Landmark, Scale, Target, TrendingDown, TrendingUp } from 'lucide-react';
 import { Empty, Kpi, PageHeader, Search, Tabs, go } from '../../components/ui';
 import { fmtDate, matches } from '../../components/format';
 import { usePaged } from '../../components/Pager';
@@ -8,6 +8,7 @@ import { DocButtons, ListButtons } from '../../export/docOutput';
 import { balanceSheet, dayBookDays, dayBookEntries, dueText, earliestDate, inr, placeOf, profitLoss, receivableAging, receivablePayable, type AgingRow, type DueStatus, type GroupLine } from '../engine';
 import { dateOf, inFy, useFy } from '../fy';
 import { ACC_FORMS } from '../print';
+import { NoteListButtons } from './NotePages';
 import type { SheetSpec } from '../../export/xlsxSheet';
 import { BooksGate, FySelector, HubCard, ar, av, fyText, useAccBooks, type HubCardDef } from '../components';
 import { EntryActions } from './LedgerPages';
@@ -15,6 +16,7 @@ import type { DayBookEntry } from '../engine';
 
 const REPORT_CARDS: HubCardDef[] = [
   { title: 'Day Book', description: 'Pick a date and see every transaction recorded that day — sales, purchases, receipts, payments, journals and contra entries, with Debit and Credit side by side.', icon: Calendar, tone: 'amber', to: ar('day-book'), linkText: 'View Day Book' },
+  { title: 'Bank Book', description: 'Bank Receipts and Bank Payments only, date-wise — voucher, party, Debit and Credit, with an Excel / PDF export.', icon: Landmark, tone: 'blue', to: ar('bank-book'), linkText: 'View Bank Book' },
   { title: 'Receivable', description: 'Every account that owes you money — all outstanding Debit balances of Sundry Debtors / Creditors in one place.', icon: TrendingUp, tone: 'green', to: ar('receivable'), linkText: 'View Receivable' },
   { title: 'Payable', description: 'Every account you owe money to — all outstanding Credit balances of Sundry Debtors / Creditors in one place.', icon: TrendingDown, tone: 'red', to: ar('payable'), linkText: 'View Payable' },
   { title: 'Credit Note Report', description: 'Every Credit Note of the year, With Stock and Without Stock — party, reason, effect on sales, taxable amount, GST and total, with an Excel / PDF export.', icon: FileMinus, tone: 'green', to: ar('credit-notes'), linkText: 'View Credit Notes' },
@@ -104,6 +106,102 @@ export function DayBookList() {
                       </td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+              {pg.pager}
+            </div>
+          )}
+        </div>
+      </BooksGate>
+    </>
+  );
+}
+
+// -------------------------------------------------------------- bank book ---
+/** Bank Receipts (Debit — money into the bank) and Bank Payments (Credit — money out), oldest first */
+export function BankBook() {
+  const { books, loading, error, reload } = useAccBooks();
+  const [fy] = useFy();
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [bank, setBank] = useState('');
+  const [q, setQ] = useState('');
+  const all = useMemo(() => {
+    const names = new Map((books?.accounts ?? []).map((a) => [a.id, a.name]));
+    return (books?.vouchers ?? [])
+      .filter((v) => (v.kind === 'bank_receipt' || v.kind === 'bank_payment') && inFy(dateOf(v.date, v.createdAt), fy))
+      .map((v) => {
+        const receipt = v.kind === 'bank_receipt';
+        const bankId = receipt ? v.to : v.from;
+        return { id: v.id, date: v.date, no: v.no, party: names.get(receipt ? v.from : v.to) ?? '', bankId, bank: names.get(bankId) ?? '', type: receipt ? 'Bank Receipt' : 'Bank Payment', debit: receipt ? v.amount : null, credit: receipt ? null : v.amount };
+      })
+      .sort((a, b) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no, undefined, { numeric: true }));
+  }, [books, fy]);
+  const banks = [...new Map(all.map((r) => [r.bankId, r.bank])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const rows = all.filter((r) => (!from || r.date >= from) && (!to || r.date <= to) && (!bank || String(r.bankId) === bank) && matches(q, r.no, r.party, r.type, r.bank));
+  const pg = usePaged(rows, `${fy.startYear}${from}${to}${bank}${q}`);
+  const debit = rows.reduce((s, r) => s + (r.debit ?? 0), 0);
+  const credit = rows.reduce((s, r) => s + (r.credit ?? 0), 0);
+  const bankName = banks.find(([id]) => String(id) === bank)?.[1];
+  return (
+    <>
+      <PageHeader
+        eyebrow="Accounting · Accounting Report"
+        title="Bank Book"
+        subtitle={`Bank Receipts and Bank Payments of ${fyText(fy)}, date-wise.`}
+        actions={
+          <>
+            <FySelector earliest={books ? earliestDate(books) : null} />
+            {backToReports}
+            <ListButtons doc={() => ({ filename: 'Bank Book', title: 'Bank Book', form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`, ...(from ? [`From :- ${fmtDate(from)}`] : []), ...(to ? [`To :- ${fmtDate(to)}`] : []), ...(bankName ? [`Bank :- ${bankName}`] : [])]], rows, cols: [{ label: 'Date', key: 'date', kind: 'date' }, { label: 'Voucher No.', key: 'no', width: 18 }, { label: 'Party', key: 'party', width: 32 }, { label: 'Voucher', key: 'type', width: 16 }, { label: 'Debit (₹)', key: 'debit', kind: 'money', width: 16 }, { label: 'Credit (₹)', key: 'credit', kind: 'money', width: 16 }], totals: ['debit', 'credit'] })} />
+          </>
+        }
+      />
+      <BooksGate loading={loading && !books} error={error} reload={reload}>
+        <div className="card">
+          <div className="card-head" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <div className="table-search-row" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <Search value={q} onChange={setQ} placeholder="Search by voucher no. or party…" />
+              <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" title="From date" style={{ maxWidth: 170 }} />
+              <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" title="To date" style={{ maxWidth: 170 }} />
+              <select className="input" value={bank} onChange={(e) => setBank(e.target.value)} aria-label="Bank account" style={{ width: 'auto', minWidth: 210, maxWidth: 260 }}>
+                <option value="">All bank accounts</option>
+                {banks.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </div>
+            <div className="right text-xs muted">{rows.length} voucher{rows.length === 1 ? '' : 's'}</div>
+          </div>
+          {rows.length === 0 ? (
+            <Empty icon={Landmark} title="No bank entries" text={`No Bank Receipt or Bank Payment matches in ${fyText(fy)}.`} />
+          ) : (
+            <div className="table-wrap">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Voucher No.</th>
+                    <th>Party</th>
+                    <th>Voucher</th>
+                    <th className="r">Debit</th>
+                    <th className="r">Credit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pg.rows.map((r) => (
+                    <tr key={r.id} className="row-click" onClick={() => go(av(r.type === 'Bank Receipt' ? 'bank-receipt' : 'bank-payment', { id: r.id, mode: 'view', back: ar('bank-book') }))}>
+                      <td className="nowrap">{fmtDate(r.date)}</td>
+                      <td className={`acct-no ${r.debit != null ? 'in' : 'out'}`}>{r.no}</td>
+                      <td>{r.party || '—'}</td>
+                      <td>{r.type}</td>
+                      <td className="r num nowrap">{r.debit != null ? inr(r.debit) : ''}</td>
+                      <td className="r num nowrap">{r.credit != null ? inr(r.credit) : ''}</td>
+                    </tr>
+                  ))}
+                  <tr className="total-row">
+                    <td colSpan={4} className="strong">Total</td>
+                    <td className="r num strong nowrap">{inr(debit)}</td>
+                    <td className="r num strong nowrap">{inr(credit)}</td>
+                  </tr>
                 </tbody>
               </table>
               {pg.pager}
@@ -540,7 +638,7 @@ export function NotesReport({ kind }: { kind: 'credit_note' | 'debit_note' }) {
           <>
             <FySelector earliest={books ? earliestDate(books) : null} />
             {backToReports}
-            <ListButtons doc={() => ({ filename: `${label} ${tab}`, title: `${label} Report — ${tab}`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows, cols: [{ label: 'Voucher No.', key: 'no' }, { label: 'Date', key: 'date', kind: 'date' }, { label: 'Note', key: 'type', width: 14 }, { label: 'Voucher Type', key: 'stock', width: 16 }, { label: 'Party', key: 'party', width: 28 }, { label: 'City', key: 'city', width: 16 }, { label: 'State', key: 'state', width: 16 }, { label: 'Reason', key: 'reason', width: 22 }, { label: 'Effect', key: 'effect', width: 20 }, { label: 'Original Invoice', key: 'invoice', width: 18 }, { label: 'Taxable (₹)', key: 'taxable', kind: 'money' }, { label: 'GST (₹)', key: 'tax', kind: 'money' }, { label: 'Total (₹)', key: 'total', kind: 'money' }], totals: ['taxable', 'tax', 'total'] })} />
+            <NoteListButtons kind={kind} vouchers={all.filter((r) => matches(q, r.no, r.party, r.reason, r.invoice, r.city, r.state)).flatMap((r) => books?.vouchers.find((v) => v.id === r.id) ?? [])} accounts={books?.accounts ?? []} fyLabel={fy.label} />
           </>
         }
       />

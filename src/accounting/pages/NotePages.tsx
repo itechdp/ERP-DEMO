@@ -5,11 +5,11 @@ import { ArrowLeft, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { useAccess } from '../../auth/access';
 import { Confirm, Empty, Field, PageHeader, go } from '../../components/ui';
 import { fmtDate } from '../../components/format';
-import { DocButtons } from '../../export/docOutput';
+import { DocButtons, DocMenu, listSpec } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
 import { billTotals, inr, lineExclTax, lineInclTax, lineTax, round2 } from '../engine';
 import { defaultVoucherDate, useFy } from '../fy';
-import { noteSpec } from '../print';
+import { noteListDoc, noteSpec } from '../print';
 import { DEFAULT_REASONS, deleteNoteReason, saveNoteReason, saveVoucher, useItems, useNoteReasons, type NoteReason } from '../service';
 import { NOTE_IMPACTS, type Account, type NoteImpact, type Voucher, type VoucherKind } from '../types';
 import { AccountPicker, BooksGate, FyDateHint, av, goBack, nextAccNo, useAccBooks } from '../components';
@@ -367,6 +367,24 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
           </div>
         )}
       </BooksGate>
+    </>
+  );
+}
+
+// ------------------------------------------------- register / report downloads ---
+/** Excel and PDF of the Credit / Debit Note list: each asks With Stock or Without Stock first */
+export function NoteListButtons({ kind, vouchers, accounts, fyLabel }: { kind: 'credit_note' | 'debit_note'; vouchers: Voucher[]; accounts: Account[]; fyLabel: string }) {
+  const label = kind === 'credit_note' ? 'Credit Note' : 'Debit Note';
+  const choices = (out: 'excel' | 'pdf') =>
+    (['With Stock', 'Without Stock'] as const).map((stock) => ({
+      label: stock,
+      kind: out,
+      build: (user: string) => listSpec(noteListDoc(kind, vouchers.filter((v) => (v.noteEffect || 'Without Stock') === stock), accounts, `${label} ${stock}`, fyLabel), user),
+    }));
+  return (
+    <>
+      <DocMenu compact={false} label="Excel" title="Download Excel" choices={choices('excel')} />
+      <DocMenu compact={false} label="PDF" title="Download PDF" choices={choices('pdf')} />
     </>
   );
 }

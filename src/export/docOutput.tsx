@@ -68,7 +68,7 @@ export function specHtml(spec: SheetSpec, letterhead = false) {
     .join('');
   const acc = !!spec.form.company;
   // a very wide accounting table (the item-wise bill register) prints landscape in smaller type
-  const wide = acc && spec.blocks.some((b) => b.headers.length > 16);
+  const wide = acc && spec.blocks.some((b) => b.headers.length > 12);
   return `${wide ? '<style>@page{size:A4 landscape;margin:0}.ac.sp.wide{width:297mm;min-height:208mm;padding:8mm}.ac.sp.wide .sp-tbl th,.ac.sp.wide .sp-tbl td{font-size:8.5px;padding:3px 2px}</style>' : ''}<div class="rc sd sp ${acc ? 'ac' : ''} ${wide ? 'wide' : ''}">
   ${acc ? `${accHeadHtml(letterhead)}<div class="ti">${esc(spec.title)}</div>` : `<table class="hd">
     <tr><td style="width:34%"><div class="brand"><img class="logo-img" src="/everest-logo.png" alt="Everest Auto Forge"/></div></td>
@@ -334,7 +334,7 @@ export function DocMenu({ choices, title = 'Download', compact = true, label = '
           setAt(at ? null : { x: Math.max(8, Math.min(window.innerWidth - 232, r.right - 224)), y: r.bottom + 4 });
         }}
       >
-        <FileText size={16} />
+        {choices.every((c) => c.kind === 'excel') ? <FileSpreadsheet size={16} /> : <FileText size={16} />}
         {!compact && <> {label}</>}
         {!compact && <ChevronDown size={13} />}
       </button>
