@@ -1230,8 +1230,8 @@ select.filter { padding-right: 36px; }
 .content.has-overlay > .drawer .drawer-body { overflow: visible; }
 
 /* Raw Inventory: the same stock-by-material cards, scaled down (about 80%) so they sit in one row */
-.stock-cards { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 14px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: none; -ms-overflow-style: none; }
-.stock-cards::-webkit-scrollbar { display: none; } /* scrolls sideways with the mouse wheel / touch / drag, no visible bar */
+.stock-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; max-height: 420px; overflow-y: auto; padding: 2px 6px 6px 2px; scrollbar-width: thin; }
+@media (max-width: 1100px) { .grid.stock-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .stock-cards .kpi { min-width: 0; padding: 16px; }
 /* one tint for every card (the colour cycle of .grid > .kpi would suggest a status where there is none) */
 .grid.stock-cards > .kpi:nth-child(n) { --tone: var(--teal); --tone-bg: var(--teal-bg); }
@@ -1296,7 +1296,7 @@ select.filter { padding-right: 36px; }
   .rp-dates .field { min-width: 0; width: auto; }
   .rp-dates input { width: 100%; min-width: 0; }
   .rp-pills { gap: 8px; }
-  .stock-cards { grid-auto-columns: minmax(170px, 78%); }
+  .grid.stock-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .modal { max-width: 100%; border-radius: 16px; }
   .modal-head { padding: 18px 18px 14px; }
   .modal-body { padding: 18px; }
@@ -1458,7 +1458,22 @@ select.filter { padding-right: 36px; }
 .fring-run { filter: drop-shadow(0 0 7px color-mix(in srgb, var(--info) 35%, transparent)); animation: fglow 2.4s ease-in-out infinite; }
 @keyframes fglow { 50% { filter: drop-shadow(0 0 13px color-mix(in srgb, var(--info) 55%, transparent)); } }
 .fday-track { position: relative; height: 8px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
-.fday-pm { position: absolute; left: 50%; right: 0; top: 0; bottom: 0; background: color-mix(in srgb, var(--neutral-bg) 70%, transparent); }
+.fday-track { background: #c7d2fe; }
+.fday-day { position: absolute; left: 25%; right: 25%; top: 0; bottom: 0; background: #fde68a; }
+.fday-sky { position: relative; height: 18px; margin: 0 8px; }
+.fday-sky > span { position: absolute; top: 0; transform: translateX(-50%); }
+/* sun by day, moon by night */
+.sky { display: inline-flex; line-height: 0; }
+.sky-day { color: #f59e0b; animation: sky-spin 10s linear infinite; filter: drop-shadow(0 0 4px rgba(245, 158, 11, .55)); }
+.sky-night { color: #6366f1; animation: sky-sway 3.2s ease-in-out infinite; }
+.sky-night svg { fill: #c7d2fe; }
+.sky-time { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; vertical-align: middle; }
+.fsky b { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.fsky-day { background: linear-gradient(135deg, #fffbeb, #fef3c7); }
+.fsky-night { background: linear-gradient(135deg, #eef2ff, #dbe2fe); }
+@keyframes sky-spin { to { transform: rotate(360deg); } }
+@keyframes sky-sway { 0%, 100% { transform: rotate(-14deg); filter: drop-shadow(0 0 1px rgba(99, 102, 241, .3)); } 50% { transform: rotate(10deg); filter: drop-shadow(0 0 6px rgba(99, 102, 241, .8)); } }
+@media (prefers-reduced-motion: reduce) { .sky-day, .sky-night { animation: none; } }
 .fday-busy { position: absolute; top: 0; bottom: 0; background: var(--info); border-radius: 6px; opacity: .85; }
 .fday-now { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--crit); }
 .fday-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-3); margin-top: 3px; }

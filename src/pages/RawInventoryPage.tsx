@@ -1,13 +1,13 @@
 import * as api from '../db/api';
 import { Conf, searchable, useAccess, canSee, Write, searchableCol } from '../auth/access';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { ArrowDownToLine, Boxes, Eye, Layers, MapPin, PackagePlus, PackageX, Pencil, Send, ShieldCheck, Trash2 } from 'lucide-react';
 import type { RawMaterialLot } from '../store/types';
 import { lotDeleteReason } from '../store/deletable';
 import { useStore } from '../store/StoreContext';
 import { withDocNo } from '../db/client';
 import { DocNoField, useDocNo } from '../components/DocNoField';
-import { lotAvailableWeight, lotIssuedQty, lotStatus, materialKey } from '../store/engine';
+import { lotAvailableWeight, lotIssuedQty, lotStatus, materialKey, STAGE_LABEL } from '../store/engine';
 import { ADD_NEW, useAddMaterial, useAddOption } from '../masters/AddItem';
 import { findMaterial, MATERIAL_FAMILIES, MATERIAL_MASTER, STANDARD_OD_MM } from '../store/materials';
 import { Badge, Empty, Field, JobLink, Modal, NumInput, PageHeader, rowTone, Search, SummaryLine, Tabs, FilterMenu, Confirm } from '../components/ui';
@@ -44,23 +44,7 @@ export function RawInventoryPage() {
   const [supF, setSupF] = useState('');
   const [toF, setToF] = useState('');
   const lots = state.rawMaterials;
-  // the stock cards sit in one row with no visible scroll bar: the mouse wheel scrolls them sideways (trackpad / touch / Shift+wheel already do)
-  const cardsRef = useRef<HTMLDivElement>(null);
-  const cardCount = new Set(lots.map((l) => materialKey(l.material, l.od))).size;
-  useEffect(() => {
-    const el = cardsRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-      const atStart = el.scrollLeft <= 0 && e.deltaY < 0;
-      const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 && e.deltaY > 0;
-      if (atStart || atEnd) return; // at the ends the page scrolls as usual
-      e.preventDefault();
-      el.scrollLeft += e.deltaY;
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [cardCount]);
+  const [opened, setOpened] = useState<string | null>(null); // the material + OD card whose receipts and issues are shown
 
   const totalQty = lots.reduce((t, l) => t + l.availableQty, 0);
   const totalKg = lots.reduce((t, l) => t + lotAvailableWeight(l), 0);
@@ -134,17 +118,15 @@ export function RawInventoryPage() {
               }
             />
           )}
-          {/* one compact row of cards, however many materials there are (it scrolls sideways only when they no longer fit) */}
-          <div className="grid stock-cards" ref={cardsRef}>
+          {/* five cards to a row; more rows scroll up inside the box */}
+          <div className="grid stock-cards">
             {groups.map((g) => (
               <button
                 key={g.key}
                 className="kpi"
-                style={{ boxShadow: 'none', outline: matF === g.key ? '2px solid var(--primary)' : undefined }}
-                onClick={() => {
-                  setMatF(matF === g.key ? '' : g.key);
-                  setView('stock');
-                }}
+                style={{ boxShadow: 'none' }}
+                title="See receipts and issues"
+                onClick={() => setOpened(g.key)}
               >
                 <div className="kpi-top">
                   <span className="kpi-label">{g.material}</span>
@@ -417,6 +399,7 @@ export function RawInventoryPage() {
             </div>
           ))}
       </div>
+      {opened && <MaterialHistoryModal materialKeyOf={opened} onClose={() => setOpened(null)} />}
       {qcLot && <LotQcModal lot={qcLot} onClose={() => setQcLot(null)} />}
       {adjusting && <RawAdjustModal lot={adjusting} onClose={() => setAdjusting(null)} />}
       {locating && <LotLocationModal lot={locating} onClose={() => setLocating(null)} />}
@@ -430,6 +413,173 @@ export function RawInventoryPage() {
         onClose={() => setDeleting(null)}
       />
     </>
+  );
+}
+
+/** a stock card opened: everything received of that material + OD, and everything that went out of it */
+function MaterialHistoryModal({ materialKeyOf, onClose }: { materialKeyOf: string; onClose: () => void }) {
+  const { state, openAction } = useStore();
+  const { can } = useAccess();
+  const [more, setMore] = useState<string | null>(null); // the receipt / issue row whose details are open
+  const lots = state.rawMaterials.filter((l) => materialKey(l.material, l.od) === materialKeyOf);
+  if (!lots.length) return null;
+  const ids = new Set(lots.map((l) => l.id));
+  const party = canSee('party_names');
+  const receipts = state.rawInwards.filter((i) => ids.has(i.lotId)).sort((a, b) => a.date.localeCompare(b.date) || a.lotId.localeCompare(b.lotId));
+  // a job's issue carries the lot and KG; its date is the latest issue line of that job in the movement ledger
+  const issuedOn = (jobNo: string, fallback: string) => state.movements.filter((m) => m.jobNo === jobNo && m.from === 'Raw Inventory').map((m) => m.ts).sort().pop() ?? fallback;
+  const toJobs = state.jobs
+    .flatMap((j) => j.issues.filter((i) => ids.has(i.lotId)).map((i) => ({ date: issuedOn(j.jobNo, j.createdAt), jobNo: j.jobNo, lotId: i.lotId, qty: i.qty, weight: i.weight })))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  // scrap, return to supplier and stock-count shortages leave the store without a job
+  const others = state.movements
+    .filter((m) => m.from === 'Raw Inventory' && ['Scrap', 'Supplier', 'Stock count'].includes(m.to) && [...ids].some((id) => m.note.endsWith(id)))
+    .sort((a, b) => a.ts.localeCompare(b.ts));
+  const sum = (list: { weight: number }[]) => fmtKg(Math.round(list.reduce((t, x) => t + x.weight, 0) * 1000) / 1000);
+  const inStock = Math.round(lots.reduce((t, l) => t + lotAvailableWeight(l), 0) * 1000) / 1000;
+  const toggle = (key: string) => setMore((m) => (m === key ? null : key));
+  const facts = (cols: number, list: [string, React.ReactNode][], action?: React.ReactNode) => (
+    <tr>
+      <td colSpan={cols}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '10px 18px', padding: '4px 0' }}>
+          {list.map(([k, v]) => (
+            <div key={k}>
+              <div className="text-xs muted">{k}</div>
+              <div className="strong">{v || '—'}</div>
+            </div>
+          ))}
+        </div>
+        {action && <div style={{ marginTop: 10 }}>{action}</div>}
+      </td>
+    </tr>
+  );
+  const none = (cols: number, text: string) => (
+    <tr>
+      <td colSpan={cols} className="muted">{text}</td>
+    </tr>
+  );
+  return (
+    <Modal open onClose={onClose} size="lg" icon={Layers} title={`${lots[0].material} — OD ${lots[0].od} mm`} subtitle={`${fmtKg(inStock)} in stock · ${sum(receipts)} received · ${sum(toJobs)} issued to jobs`} footer={<button className="btn" onClick={onClose}>Close</button>}>
+      <div className="section-label">Receipts ({receipts.length})</div>
+      <div className="table-wrap">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Lot No.</th>
+              {party && <th>Supplier</th>}
+              <th className="r">Bars</th>
+              <th className="r">Weight</th>
+            </tr>
+          </thead>
+          <tbody>
+            {receipts.length === 0 && none(party ? 5 : 4, 'Nothing received yet.')}
+            {receipts.map((i) => {
+              const lot = lots.find((l) => l.id === i.lotId)!;
+              const key = `in:${i.id}`;
+              return (
+                <Fragment key={i.id}>
+                  <tr className="row-click" title="Show details" aria-expanded={more === key} onClick={() => toggle(key)}>
+                    <td className="nowrap">{fmtDate(i.date)}</td>
+                    <td className="mono strong">{i.lotId}</td>
+                    {party && <td>{i.supplier}</td>}
+                    <td className="r num">{i.qty > 0 ? fmtNum(i.qty) : '—'}</td>
+                    <td className="r num nowrap"><span className="gain">+{fmtKg(i.weight)}</span></td>
+                  </tr>
+                  {more === key &&
+                    facts(
+                      party ? 5 : 4,
+                      [
+                        ['Grade', i.materialType],
+                        ...(can('invoices') ? ([['Supplier invoice no.', i.invoiceNo]] as [string, React.ReactNode][]) : []),
+                        ...(can('purchase_rates') ? ([['Purchase rate', i.purchaseRate ? `₹ ${i.purchaseRate.toLocaleString('en-IN')} / kg` : '']] as [string, React.ReactNode][]) : []),
+                        ...(searchableCol(lot.heatNo, 'raw.heat_no') ? ([['Heat no.', lot.heatNo]] as [string, React.ReactNode][]) : []),
+                        ['Purchase order', lot.poNo],
+                        ['Location', lotLocationText(lot)],
+                        ['Left in this lot', `${fmtKg(lotAvailableWeight(lot))}${lot.inwardQty > 0 ? ` · ${fmtNum(lot.availableQty)} bars` : ''}`],
+                        ['Status', <Badge status={lotStatus(lot)} />],
+                      ],
+                      <button type="button" className="btn btn-sm" onClick={() => { onClose(); openAction({ kind: 'inward', id: lot.id, view: true }); }}>
+                        <Eye size={14} /> Open full record
+                      </button>,
+                    )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="section-label">Issues to jobs ({toJobs.length})</div>
+      <div className="table-wrap">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Job No.</th>
+              <th>Lot No.</th>
+              <th className="r">Bars</th>
+              <th className="r">Weight</th>
+            </tr>
+          </thead>
+          <tbody>
+            {toJobs.length === 0 && none(5, 'Nothing issued to a job yet.')}
+            {toJobs.map((i, k) => {
+              const job = state.jobs.find((j) => j.jobNo === i.jobNo)!;
+              const key = `out:${k}`;
+              return (
+                <Fragment key={key}>
+                  <tr className="row-click" title="Show details" aria-expanded={more === key} onClick={() => toggle(key)}>
+                    <td className="nowrap">{fmtDate(i.date.slice(0, 10))}</td>
+                    <td><JobLink jobNo={i.jobNo} /></td>
+                    <td className="mono">{i.lotId}</td>
+                    <td className="r num">{i.qty > 0 ? fmtNum(i.qty) : '—'}</td>
+                    <td className="r num nowrap"><span className="loss">−{fmtKg(i.weight)}</span></td>
+                  </tr>
+                  {more === key &&
+                    facts(5, [
+                      ['Product', state.products.find((p) => p.id === job.productId)?.name],
+                      ...(party ? ([['Customer', job.customer]] as [string, React.ReactNode][]) : []),
+                      ['Sales order', job.salesOrderNo],
+                      ['Planned quantity', `${fmtNum(job.plannedQty)} PCS`],
+                      ['Now at', STAGE_LABEL[job.currentStage as keyof typeof STAGE_LABEL] ?? job.currentStage],
+                      ['Job card date', fmtDate(job.createdAt.slice(0, 10))],
+                      ['Due date', job.dueDate ? fmtDate(job.dueDate) : ''],
+                      ['Priority', job.priority],
+                    ])}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {others.length > 0 && (
+        <>
+          <div className="section-label">Other stock out ({others.length})</div>
+          <div className="table-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>To</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {others.map((m) => (
+                  <tr key={m.id}>
+                    <td className="nowrap">{fmtDate(m.ts.slice(0, 10))}</td>
+                    <td>{m.to}</td>
+                    <td className="muted">{m.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 

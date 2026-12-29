@@ -384,6 +384,11 @@ export function StageModal({ stage, jobNo, edit = false, onClose }: { stage: Pro
   const [skipTrim, setSkipTrim] = useState(false);
   const [skipHT, setSkipHT] = useState(false);
 
+  // the party this job work belongs to and what is left of its material in Party Inventory (received − used / dispatched): Cutting is by WEIGHT and takes it off that balance
+  // (every hook stays above the early return: once the entry is saved there is no waiting record, and a hook below it would crash the page)
+  const usesParty = stage === 'cutting' && !!rec && (rec.status === 'Pending' || edit) && jwLine?.materialSource === 'customer';
+  const partyRow = useMemo(() => (usesParty ? buildPartyInventory(state, partyUse).find((r) => r.jobs.includes(jobNo)) : undefined), [state, usesParty, jobNo, partyUse]);
+
   if (!rec) return null;
   // Cutting (not issued yet, or being corrected): OK and Rejection are typed, the total cut is OK + Rejection (no limit against the job card)
   const editableInput = stage === 'cutting' && (rec.status === 'Pending' || edit);
@@ -412,8 +417,6 @@ export function StageModal({ stage, jobNo, edit = false, onClose }: { stage: Pro
   const partyCut = stage === 'cutting' && editableInput && !ownStock;
   const partyKgN = partyTaken > 0 ? partyTaken : Number(partyKg);
   const partyRecv = jwLine?.receivedWeight ?? 0;
-  // the party this job work belongs to and what is left of its material in Party Inventory (received − used / dispatched): Cutting is by WEIGHT and takes it off that balance
-  const partyRow = useMemo(() => (partyCut ? buildPartyInventory(state, partyUse).find((r) => r.jobs.includes(jobNo)) : undefined), [state, partyCut, jobNo, partyUse]);
   const partyLeft = partyRow ? Math.round((partyRow.recvKg - partyRow.usedKg) * 1000) / 1000 : null;
   const errPartyKg = !partyCut || partyTaken > 0 ? null : partyKg.trim() === '' || !(partyKgN > 0) ? 'Enter the KG of the customer’s material used' : partyRecv > 0 && partyKgN > partyRecv + 0.0005 ? `Only ${fmtKg(partyRecv)} received on this batch` : partyLeft != null && partyKgN > partyLeft + 0.0005 ? `Only ${fmtKg(Math.max(0, partyLeft))} of ${partyRow?.party ?? 'the party'}’s ${partyRow?.material ?? 'material'} is left in Party Inventory` : null;
   const moreBars = Math.max(0, (Number.isFinite(barsN) ? barsN : 0) - takenBars);

@@ -4,6 +4,7 @@ import { Field, Modal, NumInput } from '../components/ui';
 import { fmtNum } from '../components/format';
 import { useStore } from '../store/StoreContext';
 import { saveBatch, toLocalInput, type FurnaceLoad, type useFurnaces } from './service';
+import { SkyTime } from './SkyIcon';
 
 type Fu = ReturnType<typeof useFurnaces>;
 export interface WaitingBatch {
@@ -114,10 +115,10 @@ export function AssignModal({ jobNo, furnaceId, batches, edit, fu, onClose, onDo
         <Field label="Weight" hint="Of this batch, optional">
           <NumInput value={weight} onChange={setWeight} suffix="KG" step="any" />
         </Field>
-        <Field label="Start" required error={timeErr}>
+        <Field label="Start" required error={timeErr} hint={Number.isNaN(s.getTime()) ? undefined : <SkyTime at={s.getTime()} date />}>
           <input className="input" type="datetime-local" value={start} onChange={(ev) => { setStart(ev.target.value); const d = new Date(ev.target.value); if (!Number.isNaN(d.getTime())) setShift(shiftOf(d)); }} />
         </Field>
-        <Field label="End" required hint="Planned, or when it really ended">
+        <Field label="End" required hint={Number.isNaN(e.getTime()) ? 'Planned, or when it really ended' : <><SkyTime at={e.getTime()} date /> · planned, or when it really ended</>}>
           <input className="input" type="datetime-local" value={end} min={start} onChange={(ev) => setEnd(ev.target.value)} />
         </Field>
         <Field label="Shift">

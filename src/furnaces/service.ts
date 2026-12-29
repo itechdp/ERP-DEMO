@@ -115,7 +115,12 @@ export const toLocalInput = (d: Date | string | number) => {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`;
 };
-export const fmtDateTimeShort = (iso: string | number) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+export const fmtDateTimeShort = (iso: string | number) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true });
+/** day is 6 AM to 6 PM (the sun), the rest is night (the moon) */
+export const isDayTime = (iso: string | number) => {
+  const h = new Date(iso).getHours();
+  return h >= 6 && h < 18;
+};
 
 export async function releaseFurnaceLoad(id: number) {
   saved((await supabase.rpc('release_furnace_load', { p_load_id: id })).error);

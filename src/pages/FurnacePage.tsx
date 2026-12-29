@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Clock, Flame, Pencil, Plus, Power, Timer, Trash2 } from 'lucide-react';
+import { Flame, Pencil, Plus, Power, Timer, Trash2 } from 'lucide-react';
 import { Write } from '../auth/access';
 import { Empty, Field, JobLink, Modal, PageHeader } from '../components/ui';
 import { fmtNum } from '../components/format';
 import { AssignModal, type WaitingBatch } from '../furnaces/AssignModal';
-import { deleteFurnace, fmtLeft, fmtTime, releaseFurnaceLoad, saveFurnace, useFurnaces, type Furnace, type FurnaceLoad } from '../furnaces/service';
+import { SkyIcon, SkyTime } from '../furnaces/SkyIcon';
+import { deleteFurnace, fmtDateTimeShort, fmtLeft, fmtTime, isDayTime, releaseFurnaceLoad, saveFurnace, useFurnaces, type Furnace, type FurnaceLoad } from '../furnaces/service';
 import { usePlan } from '../planning/usePlan';
 import { clampPriority, jobPriority, priorityChip, priorityName } from '../planning/priority';
 import { getJob, getProduct } from '../store/engine';
@@ -33,25 +34,28 @@ function Ring({ pct, big, small, tone }: { pct: number; big: string; small: stri
   );
 }
 
-/** today's 24 hours with the AM / PM split; the bar is the time this furnace is busy */
+/** today's 24 hours — night, day (6 AM – 6 PM), night — with the sun or moon at the time now; the bar is the time this furnace is busy */
 function DayStrip({ load, now }: { load: FurnaceLoad | null; now: number }) {
   const start = midnight(now);
   const clip = (t: number) => Math.min(DAY, Math.max(0, t - start)) / DAY;
   const a = load ? clip(Date.parse(load.startedAt)) : 0;
   const b = load ? clip(Date.parse(load.endsAt)) : 0;
   return (
-    <div className="fday" title="Today, 12 am to 12 am">
+    <div className="fday" title="Today, 12 AM to 12 AM">
+      <div className="fday-sky">
+        <span style={{ left: `${clip(now) * 100}%` }}><SkyIcon at={now} size={15} /></span>
+      </div>
       <div className="fday-track">
-        <span className="fday-pm" />
+        <span className="fday-day" />
         {load && b > a && <span className="fday-busy" style={{ left: `${a * 100}%`, width: `${(b - a) * 100}%` }} />}
         <span className="fday-now" style={{ left: `${clip(now) * 100}%` }} />
       </div>
       <div className="fday-scale">
-        <span>12a</span>
-        <span>AM</span>
-        <span>12p</span>
-        <span>PM</span>
-        <span>12a</span>
+        <span>12 AM</span>
+        <span>6 AM</span>
+        <span>12 PM</span>
+        <span>6 PM</span>
+        <span>12 AM</span>
       </div>
     </div>
   );
@@ -117,7 +121,7 @@ export function FurnacePage() {
 
   return (
     <>
-      <PageHeader eyebrow="Workflow" title="Furnace Management" actions={fu.furnaces.length > 0 ? <><ListButtons doc={() => ({ filename: 'Furnaces', title: 'Furnace Register', form: FORM_FORMATS.report, rows: fu.furnaces.map((f) => { const l = fu.runningIn(f.id); return { name: f.name, status: !f.active ? 'Switched off' : l ? 'Running' : 'Free', job: l?.jobNo ?? '', shift: l?.shift ?? '', cycle: l?.cycleNo ?? '', started: l?.startedAt?.slice(0, 16).replace('T', ' ') ?? '', ends: l?.endsAt?.slice(0, 16).replace('T', ' ') ?? '' }; }), cols: [{ label: 'Furnace', key: 'name', width: 22 }, { label: 'Status', key: 'status' }, { label: 'Job No.', key: 'job' }, { label: 'Shift', key: 'shift' }, { label: 'Cycle No.', key: 'cycle' }, { label: 'Started', key: 'started', width: 18 }, { label: 'Ends', key: 'ends', width: 18 }] })} />{add}</> : undefined} />
+      <PageHeader eyebrow="Workflow" title="Furnace Management" actions={fu.furnaces.length > 0 ? <><ListButtons doc={() => ({ filename: 'Furnaces', title: 'Furnace Register', form: FORM_FORMATS.report, rows: fu.furnaces.map((f) => { const l = fu.runningIn(f.id); return { name: f.name, status: !f.active ? 'Switched off' : l ? 'Running' : 'Free', job: l?.jobNo ?? '', shift: l?.shift ?? '', cycle: l?.cycleNo ?? '', started: l?.startedAt ? fmtDateTimeShort(l.startedAt) : '', ends: l?.endsAt ? fmtDateTimeShort(l.endsAt) : '' }; }), cols: [{ label: 'Furnace', key: 'name', width: 22 }, { label: 'Status', key: 'status' }, { label: 'Job No.', key: 'job' }, { label: 'Shift', key: 'shift' }, { label: 'Cycle No.', key: 'cycle' }, { label: 'Started', key: 'started', width: 18 }, { label: 'Ends', key: 'ends', width: 18 }] })} />{add}</> : undefined} />
       {fu.furnaces.length === 0 ? (
         <div className="card">
           <Empty icon={Flame} title="No furnaces yet" text="Add the plant's furnaces here. Heat Treatment then waits for a free furnace before a batch can start." action={add} />
@@ -125,6 +129,10 @@ export function FurnacePage() {
       ) : (
         <>
           <div className="fstats">
+            <div className={`fstat fsky ${isDayTime(fu.now) ? 'fsky-day' : 'fsky-night'}`}>
+              <span>{isDayTime(fu.now) ? 'Day' : 'Night'}</span>
+              <b><SkyIcon at={fu.now} size={30} /> {fmtTime(fu.now)}</b>
+            </div>
             <div className="fstat">
               <span>Furnaces</span>
               <b>{fu.active.length}</b>
@@ -197,7 +205,7 @@ export function FurnacePage() {
                               {run.cycleNo ? ` · cycle ${run.cycleNo}` : ''}
                             </div>
                             <div className="fcard-times">
-                              <Clock size={13} /> {fmtTime(run.startedAt)} → <b>{fmtTime(run.endsAt)}</b>
+                              <SkyTime at={run.startedAt} /> → <SkyTime at={run.endsAt} bold />
                             </div>
                             <div className="fcard-left">{fmtLeft(run.endsAt, fu.now)}</div>
                             {run.loadedBy && <div className="fcard-by">Loaded by {run.loadedBy}</div>}

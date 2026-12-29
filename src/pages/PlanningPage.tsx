@@ -6,6 +6,7 @@ import { fmtDate, fmtNum, matches } from '../components/format';
 import { jobPriority, priorityChip, priorityName } from '../planning/priority';
 import { AssignModal, leftToLoad } from '../furnaces/AssignModal';
 import { deleteBatch, fmtDateTimeShort, useFurnaces, type FurnaceLoad } from '../furnaces/service';
+import { SkyTime } from '../furnaces/SkyIcon';
 import { useProductFlows } from '../products/flow';
 import { PROCESS_STAGES, STAGE_LABEL, getJob, getProduct } from '../store/engine';
 import { useStore } from '../store/StoreContext';
@@ -154,7 +155,7 @@ export function PlanningPage() {
                                 <div className="batch-row" key={l.id}>
                                   <span className={running ? 'chip chip-run' : 'chip'}>{f?.name ?? 'Furnace'}</span>
                                   <span className="sub">
-                                    {l.qty != null ? `${fmtNum(l.qty)} pcs` : ''}{l.weightKg != null ? ` · ${fmtNum(l.weightKg)} KG` : ''} · {fmtDateTimeShort(l.startedAt)} → {fmtDateTimeShort(l.endsAt)}
+                                    {l.qty != null ? `${fmtNum(l.qty)} pcs` : ''}{l.weightKg != null ? ` · ${fmtNum(l.weightKg)} KG` : ''} · <SkyTime at={l.startedAt} date /> → <SkyTime at={l.endsAt} date />
                                   </span>
                                   <Write res="furnaces">
                                     <button className="icon-btn" title="Correct this batch" aria-label="Correct this batch" onClick={() => setLoading({ jobNo: x.jobNo, load: l })}>
