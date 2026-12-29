@@ -281,13 +281,36 @@ export const saveBill = (kind: BillKind, id: number | null, b: BillInput, draftI
     }),
   );
 
+const toBillItem = (r: Row): BillItem => ({
+  id: n(r.id), itemId: nOrNull(r.item_id), itemName: s(r.item_name), hsnCode: s(r.hsn_code), qty: n(r.qty), unit: s(r.unit), rate: n(r.rate), gstType: (s(r.gst_type) || 'CGST/SGST') as BillItem['gstType'],
+  taxRate: n(r.tax_rate), taxable: n(r.taxable_amount), tax: n(r.tax_amount), total: n(r.total_amount),
+});
+
 export async function fetchBillItems(billId: number): Promise<BillItem[]> {
   const { data, error } = await supabase.from('acc_bill_items').select('*').eq('bill_id', billId).order('line_order');
   fail(error);
-  return ((data ?? []) as Row[]).map((r) => ({
-    id: n(r.id), itemId: nOrNull(r.item_id), itemName: s(r.item_name), hsnCode: s(r.hsn_code), qty: n(r.qty), unit: s(r.unit), rate: n(r.rate), gstType: (s(r.gst_type) || 'CGST/SGST') as BillItem['gstType'],
-    taxRate: n(r.tax_rate), taxable: n(r.taxable_amount), tax: n(r.tax_amount), total: n(r.total_amount),
-  }));
+  return ((data ?? []) as Row[]).map(toBillItem);
+}
+
+/** the items of many bills at once, by bill id (the item-wise bill register) — asked in groups of bills, and page by page past the server's row limit */
+export async function fetchItemsOfBills(billIds: number[]): Promise<Map<number, BillItem[]>> {
+  const out = new Map<number, BillItem[]>();
+  for (let at = 0; at < billIds.length; at += 200) {
+    const ids = billIds.slice(at, at + 200);
+    for (let from = 0; ; ) {
+      const { data, error } = await supabase.from('acc_bill_items').select('*').in('bill_id', ids).order('bill_id').order('line_order').order('id').range(from, from + 999);
+      fail(error);
+      const page = (data ?? []) as Row[];
+      if (!page.length) break;
+      for (const r of page) {
+        const id = n(r.bill_id);
+        if (!out.has(id)) out.set(id, []);
+        out.get(id)!.push(toBillItem(r));
+      }
+      from += page.length;
+    }
+  }
+  return out;
 }
 
 export interface ExchangeInput {

@@ -37,8 +37,7 @@ body{font-family:Arial,Helvetica,sans-serif;color:#1f2937;margin:0}
 .ac .words{font-size:12.5px;margin:4px 0}
 .ac .sg{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:auto;padding-top:16px;font-weight:700;font-size:12.5px;page-break-inside:avoid;break-inside:avoid}
 .ac .sg div{height:64px;display:flex;flex-direction:column;justify-content:space-between}
-.ac .sg .ids{display:flex;flex-direction:column;gap:3px;font-size:12.5px}
-.ac .sg .ids span{display:block}
+.ac .ids{margin-top:12px;font-size:12.5px;font-weight:700;line-height:1.7;color:#000}
 .ac .sg .fo{font-weight:400;font-size:11px}
 .ac .sg div:last-child{align-items:flex-end;text-align:right}
 .ac .lt{width:100%;border-collapse:collapse;margin-top:6px}
@@ -169,7 +168,8 @@ export function invoiceHtml(_spec: SheetSpec, inv: InvoiceData, letterhead = fal
   ${inv.remarks ? `<div class="words" style="white-space:pre-line"><b>Remarks:</b> ${esc(inv.remarks)}</div>` : ''}
   <div class="thin${inv.boxedWords ? ' wr-end' : ''}"></div>
   ${inv.terms?.length ? `<div class="terms ${inv.termStyle ?? ''}"><b>${inv.termStyle === 'large' ? 'Terms &amp; Conditions' : 'Terms &amp; Condition'} :</b>${inv.terms.map((t, i) => `<div>${i + 1}. ${esc(t)}</div>`).join('')}</div>` : ''}
-  <div class="sg"><div>${inv.leftLines?.length ? `<span></span><span class="ids">${inv.leftLines.map((l) => `<span>${esc(l)}</span>`).join('')}</span>` : `<span></span><span>${esc(inv.leftSign)}</span>`}</div><div><span class="fo">For ${esc(getCompany().name)}</span><span>Authorised Signatory</span></div></div>
+  ${inv.leftLines?.length ? `<div class="ids">${inv.leftLines.map((l) => `<div>${esc(l)}</div>`).join('')}</div>` : ''}
+  <div class="sg"><div><span></span><span>${esc(inv.preparedBy !== undefined ? `Prepared By: ${inv.preparedBy}` : inv.leftSign)}</span></div><div><span class="fo">For ${esc(getCompany().name)}</span><span>Authorised Signatory</span></div></div>
 </div>`;
 }
 

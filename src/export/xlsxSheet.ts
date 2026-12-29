@@ -94,7 +94,7 @@ export interface InvoiceData {
   boxedWords?: boolean;
   /** how the Terms & Condition block is set: the Sales Bill's large heading, or the notes' italic lines */
   termStyle?: 'large' | 'italic';
-  /** Sales Bill: "Label : value" lines printed bottom-left instead of the customer signature */
+  /** Sales Bill: "Label : value" company ID lines, printed under the terms (the customer signature is left out) */
   leftLines?: string[];
   /** Purchase Bill: the full purchase-bill table (Product, HSN, Qty, Rate, Disc, Taxable, GST %, Central / State tax, Net), the total row, round off and the terms */
   purchase?: { tags: [string, string]; companyGstin: string; igst: boolean; roundOff: number; terms: string[]; /** false = no Qty / Rate / Disc columns (a note without stock) */ showQty?: boolean; /** 'single' = one Tax Amount column (the Purchase Bill form keeps only the tax per line); default = Central + State/UT, or one Integrated column */ taxMode?: 'single'; nameHead?: string; /** the Note box (credit note remarks); none when empty */ noteText?: string };
@@ -103,6 +103,8 @@ export interface InvoiceData {
   grandTotal: number;
   words: string;
   leftSign: string;
+  /** Sales Bill: a "Prepared By" signature between the left side and the authorised signatory */
+  preparedBy?: string;
 }
 
 export type SheetValue = string | number | null | undefined;

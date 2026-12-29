@@ -213,7 +213,7 @@ export function purchaseInvoiceSpec(inv: InvoiceDetail, user: string): SheetSpec
         ],
       },
       ...(money && inv.payments.length
-        ? [{ heading: 'Payments', headers: ['Sr. No.', 'Payment No.', 'Date', 'Mode', 'Reference', 'Amount (₹)'], align: ['center', 'left', 'center', 'left', 'left', 'right'] as ('left' | 'center' | 'right')[], rows: inv.payments.map((p, i) => ({ cells: [i + 1, p.payNo, d(p.payDate), p.mode, p.reference ?? '', r2(p.amount)] as SheetValue[] })) }]
+        ? [{ heading: 'Payments', headers: ['Sr. No.', 'Payment No.', 'Date', 'Mode', 'Reference', 'Amount (₹)'], align: ['center', 'left', 'center', 'left', 'left', 'right'] as ('left' | 'center' | 'right')[], rows: [...inv.payments].sort((a, b) => String(a.payDate).localeCompare(String(b.payDate))).map((p, i) => ({ cells: [i + 1, p.payNo, d(p.payDate), p.mode, p.reference ?? '', r2(p.amount)] as SheetValue[] })) }]
         : []),
     ],
     notes: [...(inv.varianceNote ? [`Variance : ${inv.varianceNote}`] : []), ...(inv.cancelReason ? [`Cancelled : ${inv.cancelReason}`] : [])],

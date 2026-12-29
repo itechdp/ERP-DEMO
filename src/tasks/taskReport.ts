@@ -53,7 +53,7 @@ export function taskReportSpec(tasks: Task[], keys: string[], user: string, peri
     title: 'Task Assignment Report',
     info: [[`Period :- ${periodText}`, `Filters :- ${filterText}`, `Generated On :- ${today}`]],
     widths: [8, ...fields.map((f) => f.width)],
-    blocks: [{ headers: ['Sr. No.', ...fields.map((f) => f.label)], align: ['center'], rows: tasks.map((t, i) => ({ cells: [i + 1, ...fields.map((f) => f.get(t))] })) }],
+    blocks: [{ headers: ['Sr. No.', ...fields.map((f) => f.label)], align: ['center'], rows: [...tasks].sort((a, b) => String(a.assignedAt ?? a.createdAt).localeCompare(String(b.assignedAt ?? b.createdAt))).map((t, i) => ({ cells: [i + 1, ...fields.map((f) => f.get(t))] })) }],
     notes: [`Tasks : ${tasks.length}      Completed : ${done.length}      Open / In progress : ${tasks.filter((t) => t.status === 'Open' || t.status === 'In Progress').length}      Average time taken (completed) : ${avg}`],
     checkedBy: user,
   };

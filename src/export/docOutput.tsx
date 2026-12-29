@@ -8,6 +8,7 @@ import { printHtml } from '../components/printHtml';
 import { ROUTE_CARD_CSS } from '../components/routeCard';
 import { useStore } from '../store/StoreContext';
 import { dmy, esc, PO_UFLOW_CSS } from '../sales/print';
+import { byDateAsc } from './dateOrder';
 import { ACC_PRINT_CSS, accHeadHtml, invoiceHtml, ledgerHtml, slipHtml } from './accPrint';
 import { downloadFormSheet, type SheetBlock, type SheetSpec, type SheetValue } from './xlsxSheet';
 
@@ -66,7 +67,9 @@ export function specHtml(spec: SheetSpec, letterhead = false) {
     })
     .join('');
   const acc = !!spec.form.company;
-  return `<div class="rc sd sp ${acc ? 'ac' : ''}">
+  // a very wide accounting table (the item-wise bill register) prints landscape in smaller type
+  const wide = acc && spec.blocks.some((b) => b.headers.length > 16);
+  return `${wide ? '<style>@page{size:A4 landscape;margin:0}.ac.sp.wide{width:297mm;min-height:208mm;padding:8mm}.ac.sp.wide .sp-tbl th,.ac.sp.wide .sp-tbl td{font-size:8.5px;padding:3px 2px}</style>' : ''}<div class="rc sd sp ${acc ? 'ac' : ''} ${wide ? 'wide' : ''}">
   ${acc ? `${accHeadHtml(letterhead)}<div class="ti">${esc(spec.title)}</div>` : `<table class="hd">
     <tr><td style="width:34%"><div class="brand"><img class="logo-img" src="/everest-logo.png" alt="Everest Auto Forge"/></div></td>
         <td class="ttl">${esc(spec.title.toUpperCase())}</td>
@@ -246,7 +249,7 @@ const val = (v: unknown, kind?: string): SheetValue => {
 
 /** a list page → the same SheetSpec (so the same Excel layout and the same PDF) */
 export function listSpec(d: ListDoc, user: string): SheetSpec {
-  const rows = d.rows.map((r, i) => ({ cells: [i + 1, ...d.cols.map((c) => val(r[c.key], c.kind))] as SheetValue[] }));
+  const rows = byDateAsc(d.rows, d.cols).map((r, i) => ({ cells: [i + 1, ...d.cols.map((c) => val(r[c.key], c.kind))] as SheetValue[] }));
   if (d.totals?.length) rows.push({ cells: ['', 'Total', ...d.cols.slice(1).map((c) => (d.totals!.includes(c.key) ? d.rows.reduce((t, r) => t + (Number(r[c.key]) || 0), 0) : null))] as SheetValue[], bold: true } as never);
   return {
     filename: d.filename,

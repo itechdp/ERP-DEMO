@@ -1,5 +1,6 @@
 // Table exports (the report pages). Numbers stay numbers so a sheet can add them up.
 // The sheet itself — logo, form number, title, "Checked By" — comes from the shared company layout in xlsxSheet.ts.
+import { byDateAsc } from './dateOrder';
 import { FORM_FORMATS, downloadFormSheet, type SheetValue } from './xlsxSheet';
 
 export interface XlsxCol {
@@ -28,7 +29,7 @@ const today = () => {
 
 /** `user` is the signed-in person; it is printed as "Checked By". */
 export async function downloadXlsx(filename: string, sheet: string, cols: XlsxCol[], rows: Row[], totals?: Row | null, user = '') {
-  const body = rows.map((r, i) => ({ cells: [i + 1, ...cols.map((c) => cell(r[c.key], c.kind))] as SheetValue[] }));
+  const body = byDateAsc(rows, cols).map((r, i) => ({ cells: [i + 1, ...cols.map((c) => cell(r[c.key], c.kind))] as SheetValue[] }));
   if (totals) body.push({ cells: ['', 'Total', ...cols.slice(1).map((c) => (c.total ? cell(totals[c.key], c.kind) : null))] as SheetValue[], bold: true } as never);
   await downloadFormSheet({
     filename,

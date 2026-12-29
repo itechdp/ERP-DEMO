@@ -5,15 +5,15 @@ import { useAccess } from '../../auth/access';
 import { Confirm, Empty, Field, Modal, PageHeader, Search, Tabs, go } from '../../components/ui';
 import { fmtDate, matches } from '../../components/format';
 import { usePaged } from '../../components/Pager';
-import { DocButtons, ListButtons } from '../../export/docOutput';
+import { DocButtons, listSpec } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
 import { placeOf, billPaidMap, billSettle, billTotals, earliestDate, inr, lineExclTax, lineInclTax, lineTax, num, rateFromInclTax } from '../engine';
 import { addDays, dateOf, defaultVoucherDate, inFy, useFy } from '../fy';
 import { ACC_FORMS, billSpec } from '../print';
 import { ComboBox } from '../ComboBox';
 import { useUnits } from '../../units/useUnits';
-import { DEFAULT_CHARGES, deleteEntry, deleteItem, fetchBillItems, fetchDraft, saveBill, saveChargeType, saveDraftEdits, saveItem, useChargeTypes, useItems } from '../service';
-import type { Bill, BillKind, Draft, Item } from '../types';
+import { DEFAULT_CHARGES, deleteEntry, deleteItem, fetchBillItems, fetchDraft, fetchItemsOfBills, saveBill, saveChargeType, saveDraftEdits, saveItem, useChargeTypes, useItems } from '../service';
+import type { Bill, BillItem, BillKind, Draft, Item } from '../types';
 import { AccountPicker, nextAccNo, BooksGate, FyDateHint, FySelector, av, goBack, useAccBooks } from '../components';
 
 const CFG: Record<BillKind, { title: string; view: string; party: string; icon: typeof ShoppingCart; rateOf: (i: Item) => number }> = {
@@ -51,6 +51,20 @@ export function BillList({ kind }: { kind: BillKind }) {
   const pg = usePaged(rows, `${kind}${q}${fy.startYear}${typeTab}`);
   const total = rows.reduce((s, r) => s + r.total, 0);
   const printOf = async (b: Bill, u: string) => billSpec(b, await fetchBillItems(b.id), books?.accounts.find((a) => a.id === b.account), u, books?.accounts.find((a) => a.id === Number(b.shipTo)));
+  // the register is item-wise: one row per item; the bill's own amounts (discount, total, paid, pending) are only on its first row, so the totals add up
+  const registerSpec = async (u: string) => {
+    const itemsOf = await fetchItemsOfBills(rows.map((r) => r.id));
+    const lines = rows.flatMap((r) => {
+      const st = billSettle(r, paidMap);
+      const bill = { no: r.no, type: kind === 'sales' ? (r.billType === 'Job Work' ? 'Job Work Bill' : 'Sales Bill') : 'Purchase Bill', date: r.date, party: partyOf(r, names), ...placeOf(books!, r.account), status: st.status, due: r.dueDate };
+      const its: Partial<BillItem>[] = itemsOf.get(r.id) ?? [{ taxable: r.taxable, tax: r.tax }];
+      return its.map((it, i) => ({
+        ...bill, product: it.itemName, qty: it.qty, rate: it.rate, taxable: it.taxable, gst: it.gstType ? `${it.gstType} ${it.taxRate}%` : '', tax: it.tax,
+        ...(i === 0 ? { discount: r.discount, total: r.total, paid: st.paid, pending: st.pending } : {}),
+      }));
+    });
+    return listSpec({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: lines, cols: [{ label: 'Bill No.', key: 'no' }, { label: 'Bill Type', key: 'type', width: 14 }, { label: 'Bill Date', key: 'date', kind: 'date' }, { label: cfg.party, key: 'party', width: 28 }, { label: 'State', key: 'state', width: 16 }, { label: 'City', key: 'city', width: 18 }, { label: 'Product Name', key: 'product', width: 28 }, { label: 'Qty', key: 'qty', kind: 'num', width: 9 }, { label: 'Rate (₹)', key: 'rate', kind: 'money' }, { label: 'Taxable Value (₹)', key: 'taxable', kind: 'money' }, { label: 'GST Type', key: 'gst', width: 17 }, { label: 'Tax (₹)', key: 'tax', kind: 'money' }, { label: 'Discount (₹)', key: 'discount', kind: 'money' }, { label: 'Amount (₹)', key: 'total', kind: 'money' }, { label: kind === 'sales' ? 'Received (₹)' : 'Paid (₹)', key: 'paid', kind: 'money' }, { label: 'Pending (₹)', key: 'pending', kind: 'money' }, { label: 'Status', key: 'status' }, { label: 'Due Date', key: 'due', kind: 'date' }], totals: ['taxable', 'tax', 'discount', 'total', 'paid', 'pending'] }, u);
+  };
   return (
     <>
       <PageHeader
@@ -65,7 +79,7 @@ export function BillList({ kind }: { kind: BillKind }) {
             <button className="btn btn-subtle" onClick={() => go(av('items'))}>
               <Package size={15} /> Bill Items
             </button>
-            <ListButtons doc={() => ({ filename: cfg.title, title: `${cfg.title} Register`, form: ACC_FORMS.report, info: [[`FY :- ${fy.label}`]], rows: rows.map((r) => { const st = billSettle(r, paidMap); return { no: r.no, type: kind === 'sales' ? (r.billType === 'Job Work' ? 'Job Work Bill' : 'Sales Bill') : 'Purchase Bill', date: r.date, party: partyOf(r, names), city: placeOf(books!, r.account).city, state: placeOf(books!, r.account).state, mode: r.mode, taxable: r.taxable, tax: r.tax, discount: r.discount, total: r.total, paid: st.paid, pending: st.pending, status: st.status, due: r.dueDate }; }), cols: [{ label: 'Bill No.', key: 'no' }, { label: 'Bill Type', key: 'type', width: 14 }, { label: 'Bill Date', key: 'date', kind: 'date' }, { label: cfg.party, key: 'party', width: 28 }, { label: 'City', key: 'city', width: 18 }, { label: 'State', key: 'state', width: 16 }, { label: 'Mode', key: 'mode' }, { label: 'Taxable (₹)', key: 'taxable', kind: 'money' }, { label: 'Tax (₹)', key: 'tax', kind: 'money' }, { label: 'Discount (₹)', key: 'discount', kind: 'money' }, { label: 'Amount (₹)', key: 'total', kind: 'money' }, { label: kind === 'sales' ? 'Received (₹)' : 'Paid (₹)', key: 'paid', kind: 'money' }, { label: 'Pending (₹)', key: 'pending', kind: 'money' }, { label: 'Status', key: 'status' }, { label: 'Due Date', key: 'due', kind: 'date' }], totals: ['taxable', 'tax', 'discount', 'total', 'paid', 'pending'] })} />
+            <DocButtons build={registerSpec} />
             {write && (
               <button className="btn btn-primary" onClick={() => go(av(cfg.view, { new: 1 }))}>
                 <Plus size={15} /> Add {cfg.title}

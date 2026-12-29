@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { useAccess } from '../../auth/access';
 import { Confirm, Empty, Field, PageHeader, go } from '../../components/ui';
+import { fmtDate } from '../../components/format';
 import { DocButtons } from '../../export/docOutput';
 import { useStore } from '../../store/StoreContext';
 import { billTotals, inr, lineExclTax, lineInclTax, lineTax, round2 } from '../engine';
@@ -109,6 +110,17 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
   const unitCodes = useUnits().all.filter((u) => u.active).map((u) => u.code);
   const { reasons } = useNoteReasons();
   const reasonList = reasons.some((r) => r.active) ? reasons.filter((r) => r.active).map((r) => r.name) : DEFAULT_REASONS;
+  // Original Invoice Reference: the party's bills (sales bills for a customer, purchase bills for a supplier); a number not in the books can still be typed
+  const billKind = category === 'Creditors' ? 'purchase' : 'sales';
+  const invoiceBills = (books?.bills ?? []).filter((b) => b.kind === billKind && (!party || b.account === party)).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  const linkedBill = invNo ? invoiceBills.find((b) => b.no === invNo) : undefined;
+  const pickInvoice = (no: string) => {
+    setInvNo(no);
+    const found = invoiceBills.filter((b) => b.no === no);
+    if (found.length !== 1) return; // two suppliers can use the same number: choose the party first
+    setInvDate(found[0].date);
+    if (!party && found[0].account != null) setParty(found[0].account);
+  };
   const changeCategory = (c: 'Debtors' | 'Creditors') => {
     if (c === category) return;
     setCategory(c);
@@ -220,7 +232,12 @@ export function NoteForm({ kind, query }: { kind: Extract<VoucherKind, 'credit_n
                       <input className="input" type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} />
                     </Field>
                     <Field label="Original Invoice Reference">
-                      <input className="input" placeholder="Invoice no." value={invNo} onChange={(e) => setInvNo(e.target.value)} />
+                      <ComboBox value={invNo} onChange={pickInvoice} options={invoiceBills.map((b) => ({ value: b.no, sub: `${fmtDate(b.date)} · ${inr(b.total)}${party ? '' : ` · ${names[b.account ?? 0] ?? b.partyName}`}` }))} placeholder="Search or type invoice no." ariaLabel="Original invoice reference" />
+                      {linkedBill && (
+                        <a className="text-xs" style={{ display: 'inline-block', marginTop: 4, cursor: 'pointer' }} onClick={() => go(av(linkedBill.kind === 'sales' ? 'sales-bill' : 'purchase-bill', { id: linkedBill.id, mode: 'view' }))}>
+                          Open {linkedBill.kind === 'sales' ? 'sales' : 'purchase'} bill {linkedBill.no}
+                        </a>
+                      )}
                     </Field>
                     <Field label="Original Invoice Date">
                       <input className="input" type="date" value={invDate} onChange={(e) => setInvDate(e.target.value)} />

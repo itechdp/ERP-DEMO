@@ -208,6 +208,7 @@ export function billSpec(b: Bill, items: BillItem[], account: Account | undefine
       words: sales ? plainWords(b.total) : amountInWords(b.total),
       ...(sales ? { gstWords: plainWords(b.tax), boxedWords: true, termStyle: 'large' as const } : {}),
       leftSign: sales ? 'Customer Signature' : 'Supplier Signature',
+      preparedBy: sales ? b.createdBy || user : undefined,
       eway: sales ? b.ewayBillNo : undefined,
       vehicle: sales ? b.vehicleNo : undefined,
       remarks: sales ? undefined : b.remarks,

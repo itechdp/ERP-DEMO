@@ -1,6 +1,7 @@
 // Printout of a purchase report in the same look as the Purchase Order: company logo, the navy / teal header card, the same table and footer.
 import { printHtml } from '../../components/printHtml';
 import { PO_UFLOW_CSS } from '../../sales/print';
+import { byDateAsc } from '../../export/dateOrder';
 import type { ReportCol } from './config';
 
 type Row = Record<string, unknown>;
@@ -49,7 +50,7 @@ export interface ReportPrint {
 export function printReport(p: ReportPrint) {
   const right = (c: ReportCol) => c.kind === 'num' || c.kind === 'money' || c.kind === 'pct';
   const head = p.cols.map((c) => `<th class="${right(c) ? 'r' : ''}">${esc(c.label)}</th>`).join('');
-  const body = p.rows
+  const body = byDateAsc(p.rows, p.cols)
     .map((r) => `<tr>${p.cols.map((c) => `<td class="${right(c) ? 'r' : ''}">${esc(p.show(c, r[c.key]))}</td>`).join('')}</tr>`)
     .join('');
   const foot = p.totals
