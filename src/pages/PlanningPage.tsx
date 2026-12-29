@@ -76,9 +76,9 @@ export function PlanningPage() {
                 form: FORM_FORMATS.report,
                 rows: shown.map((x) => {
                   const b = leftToLoad(state, fu, x.jobNo);
-                  return { job: x.jobNo, product: getProduct(state, x.job.productId).name, customer: canSee('party_names') ? x.job.customer : '', qty: x.qty, loaded: b.loaded, left: x.r ? b.left : '', priority: priorityName(jobPriority(x.job)), due: x.job.dueDate, stock: x.stock.label };
+                  return { job: x.jobNo, product: getProduct(state, x.job.productId).name, customer: canSee('party_names') ? x.job.customer : '', qty: x.qty, loaded: b.loaded, left: x.r ? b.left : '', left2: x.r ? leftToLoad(state, fu, x.jobNo, undefined, 2).left : '', priority: priorityName(jobPriority(x.job)), due: x.job.dueDate, stock: x.stock.label };
                 }),
-                cols: [{ label: 'Job No.', key: 'job' }, { label: 'Product', key: 'product', width: 26 }, { label: 'Customer', key: 'customer', width: 24 }, { label: 'Qty (nags)', key: 'qty', kind: 'num' }, { label: 'In batches', key: 'loaded', kind: 'num' }, { label: 'Left to load', key: 'left', kind: 'num' }, { label: 'Priority', key: 'priority' }, { label: 'Due', key: 'due', kind: 'date' }, { label: 'Stock', key: 'stock' }],
+                cols: [{ label: 'Job No.', key: 'job' }, { label: 'Product', key: 'product', width: 26 }, { label: 'Customer', key: 'customer', width: 24 }, { label: 'Qty (nags)', key: 'qty', kind: 'num' }, { label: 'In batches', key: 'loaded', kind: 'num' }, { label: 'Left to load', key: 'left', kind: 'num' }, { label: '2nd cycle left', key: 'left2', kind: 'num' }, { label: 'Priority', key: 'priority' }, { label: 'Due', key: 'due', kind: 'date' }, { label: 'Stock', key: 'stock' }],
               })}
             />
           ) : undefined
@@ -86,7 +86,7 @@ export function PlanningPage() {
       />
       <div className="card" style={{ marginBottom: 16 }}>
         <div style={{ padding: '14px 18px' }} className="text-sm">
-          Pieces that finish Trimming wait here — nothing needs approving. Press <b>Load furnace</b> to put some or all of a job's pieces into a furnace (furnace, pieces, weight and the start and end time, which you can type for a run that already happened). A big order can go in several batches. {waiting} job{waiting === 1 ? '' : 's'} waiting now.
+          Pieces that finish Trimming wait here — nothing needs approving. Press <b>Load furnace</b> to put some or all of a job's pieces into a furnace (furnace, pieces, weight and the start and end time, which you can type for a run that already happened). The end time fills itself from the start time and the cycle hours, and the 2nd cycle is booked along with the 1st. A big order can go in several batches. {waiting} job{waiting === 1 ? '' : 's'} waiting now.
         </div>
       </div>
 
@@ -114,6 +114,7 @@ export function PlanningPage() {
                 {pg.rows.map((x) => {
                   const lvl = jobPriority(x.job);
                   const b = leftToLoad(state, fu, x.jobNo);
+                  const b2 = leftToLoad(state, fu, x.jobNo, undefined, 2);
                   const loads = fu.loadsOfJob(x.jobNo);
                   return (
                     <tr key={x.jobNo}>
@@ -130,6 +131,7 @@ export function PlanningPage() {
                           <>
                             {fmtNum(b.loaded)}
                             <div className="sub">{b.left ? `${fmtNum(b.left)} left` : 'all loaded'}</div>
+                            {b.loaded > 0 && <div className="sub">{b2.left ? `2nd cycle: ${fmtNum(b2.left)} left` : '2nd cycle done'}</div>}
                           </>
                         ) : (
                           <span className="muted">—</span>
@@ -155,7 +157,7 @@ export function PlanningPage() {
                                 <div className="batch-row" key={l.id}>
                                   <span className={running ? 'chip chip-run' : 'chip'}>{f?.name ?? 'Furnace'}</span>
                                   <span className="sub">
-                                    {l.qty != null ? `${fmtNum(l.qty)} pcs` : ''}{l.weightKg != null ? ` · ${fmtNum(l.weightKg)} KG` : ''} · <SkyTime at={l.startedAt} date /> → <SkyTime at={l.endsAt} date />
+                                    {l.setup === 2 ? '2nd' : '1st'} · {l.qty != null ? `${fmtNum(l.qty)} pcs` : ''}{l.weightKg != null ? ` · ${fmtNum(l.weightKg)} KG` : ''} · <SkyTime at={l.startedAt} date /> → <SkyTime at={l.endsAt} date />
                                   </span>
                                   <Write res="furnaces">
                                     <button className="icon-btn" title="Correct this batch" aria-label="Correct this batch" onClick={() => setLoading({ jobNo: x.jobNo, load: l })}>
@@ -176,9 +178,9 @@ export function PlanningPage() {
                         {x.r && (
                           <div className="icon-actions">
                             <Write res="furnaces">
-                              {fu.hasFurnaces && b.left > 0 && (
+                              {fu.hasFurnaces && (b.left > 0 || b2.left > 0) && (
                                 <button className="btn btn-subtle btn-sm" onClick={() => setLoading({ jobNo: x.jobNo })}>
-                                  <Plus size={14} /> Load furnace
+                                  <Plus size={14} /> {b.left > 0 ? 'Load furnace' : '2nd cycle'}
                                 </button>
                               )}
                             </Write>

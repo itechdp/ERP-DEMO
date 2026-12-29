@@ -26,6 +26,8 @@ export interface FurnaceLoad {
   hardness: string;
   remarks: string;
   report: Record<string, any>;
+  /** migration 137: 1 = first furnace cycle of the pieces, 2 = second */
+  setup: 1 | 2;
 }
 
 const notSetUp = (m: string) => /v_furnaces|v_furnace_loads|save_furnace|delete_furnace|assign_furnace|release_furnace_load|set_furnace_timer|schema cache|does not exist/i.test(m);
@@ -56,6 +58,7 @@ export async function fetchFurnaces(): Promise<{ furnaces: Furnace[]; loads: Fur
       hardness: (r.hardness as string) ?? '',
       remarks: (r.remarks as string) ?? '',
       report: (r.report ?? {}) as Record<string, any>,
+      setup: Number(r.setup) === 2 ? 2 : 1,
     })),
   };
 }
@@ -90,17 +93,31 @@ export interface BatchInput {
   temperature?: number;
   hardness: string;
   remarks: string;
+  /** which cycle a new batch is (a correction keeps its own) */
+  setup?: 1 | 2;
 }
+const NEEDS_137 = 'Two furnace cycles are not set up in the database yet. Run migration 137 in the Supabase SQL editor.';
 /** Adds a furnace batch (id = null) or corrects one (migration 108). The dates and times are typed by hand, so yesterday's run can be entered today. */
 export async function saveBatch(id: number | null, b: BatchInput, user: string) {
-  saved(
-    (
-      await supabase.rpc('save_furnace_batch', {
-        p_id: id, p_job_no: b.jobNo, p_furnace_id: b.furnaceId, p_shift: b.shift, p_cycle_no: b.cycleNo, p_qty: b.qty, p_weight: b.weightKg ?? null,
-        p_start: b.start.toISOString(), p_end: b.end.toISOString(), p_temperature: b.temperature ?? null, p_hardness: b.hardness, p_remarks: b.remarks, p_user: user,
-      })
-    ).error,
-  );
+  const { error } = await supabase.rpc('save_furnace_batch', {
+    p_id: id, p_job_no: b.jobNo, p_furnace_id: b.furnaceId, p_shift: b.shift, p_cycle_no: b.cycleNo, p_qty: b.qty, p_weight: b.weightKg ?? null,
+    p_start: b.start.toISOString(), p_end: b.end.toISOString(), p_temperature: b.temperature ?? null, p_hardness: b.hardness, p_remarks: b.remarks, p_user: user,
+    // sent only for a 2nd cycle, so single batches keep saving on a database without migration 137
+    ...(b.setup === 2 ? { p_setup: 2 } : {}),
+  });
+  if (error && b.setup === 2 && /save_furnace_batch|schema cache/i.test(error.message)) throw new Error(NEEDS_137);
+  saved(error);
+}
+export type CycleRun = Pick<BatchInput, 'furnaceId' | 'shift' | 'start' | 'end' | 'temperature'>;
+/** Books the 1st and the 2nd cycle of the same pieces together (migration 137): both are saved or neither. */
+export async function saveCycles(b: BatchInput, second: CycleRun, user: string) {
+  const { error } = await supabase.rpc('save_furnace_cycles', {
+    p_job_no: b.jobNo, p_cycle_no: b.cycleNo, p_qty: b.qty, p_weight: b.weightKg ?? null, p_hardness: b.hardness, p_remarks: b.remarks, p_user: user,
+    p_furnace_1: b.furnaceId, p_shift_1: b.shift, p_start_1: b.start.toISOString(), p_end_1: b.end.toISOString(), p_temperature_1: b.temperature ?? null,
+    p_furnace_2: second.furnaceId, p_shift_2: second.shift, p_start_2: second.start.toISOString(), p_end_2: second.end.toISOString(), p_temperature_2: second.temperature ?? null,
+  });
+  if (error && /save_furnace_cycles|schema cache/i.test(error.message)) throw new Error(NEEDS_137);
+  saved(error);
 }
 export async function deleteBatch(id: number) {
   saved((await supabase.rpc('delete_furnace_batch', { p_id: id })).error);
@@ -156,8 +173,11 @@ export function useFurnaces() {
   const active = data.furnaces.filter((f) => f.active);
   /** the load that is still running in a furnace (null = free) */
   const runningIn = (furnaceId: number) => data.loads.find((l) => l.furnaceId === furnaceId && !l.releasedAt && Date.parse(l.startedAt) <= now && Date.parse(l.endsAt) > now) ?? null;
-  /** the batch of a job that is in a furnace now (null when none) */
-  const loadOfJob = (jobNo: string) => data.loads.find((l) => l.jobNo === jobNo && !l.releasedAt && Date.parse(l.endsAt) > now) ?? null;
+  /** the batch of a job that is in a furnace now, else the one booked next (null when none) */
+  const loadOfJob = (jobNo: string) => {
+    const open = data.loads.filter((l) => l.jobNo === jobNo && !l.releasedAt && Date.parse(l.endsAt) > now);
+    return open.find((l) => Date.parse(l.startedAt) <= now) ?? open[open.length - 1] ?? null;
+  };
   /** every batch of a job, newest first — the pieces already loaded are the sum of their quantities */
   const loadsOfJob = (jobNo: string) => data.loads.filter((l) => l.jobNo === jobNo);
   const free = active.filter((f) => !runningIn(f.id));

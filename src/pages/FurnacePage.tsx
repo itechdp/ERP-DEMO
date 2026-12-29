@@ -202,6 +202,7 @@ export function FurnacePage() {
                             <div className="sub">
                               {getProduct(state, job.productId).name}
                               {rec ? ` · ${fmtNum(rec.input)} PCS` : ''}
+                              {run.setup === 2 ? ' · 2nd cycle' : ''}
                               {run.cycleNo ? ` · cycle ${run.cycleNo}` : ''}
                             </div>
                             <div className="fcard-times">

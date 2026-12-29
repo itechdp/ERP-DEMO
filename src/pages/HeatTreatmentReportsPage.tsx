@@ -41,8 +41,11 @@ export function HeatTreatmentReportsPage() {
     [fu.loads, fu.furnaces, state, furnaceF, from, to, q],
   );
   const pg = usePaged(rows, `${q}|${furnaceF}|${from}|${to}`);
-  const totalQty = rows.reduce((t, x) => t + (x.l.qty ?? 0), 0);
-  const totalKg = Math.round(rows.reduce((t, x) => t + (x.l.weightKg ?? 0), 0) * 1000) / 1000;
+  // the 2nd cycle holds the same pieces as the 1st, so the two are never added together
+  const sum = (setup: 1 | 2) => rows.reduce((t, x) => t + (x.l.setup === setup ? x.l.qty ?? 0 : 0), 0);
+  const totalQty = sum(1);
+  const totalQty2 = sum(2);
+  const totalKg = Math.round(rows.reduce((t, x) => t + (x.l.setup === 1 ? x.l.weightKg ?? 0 : 0), 0) * 1000) / 1000;
 
   return (
     <>
@@ -57,9 +60,9 @@ export function HeatTreatmentReportsPage() {
                 filename: 'Heat-Treatment-Report',
                 title: 'Heat Treatment Report',
                 form: FORM_FORMATS.report,
-                rows: rows.map((x) => ({ date: x.day, job: x.l.jobNo, product: x.product, customer: names ? x.customer : '', furnace: x.furnace, shift: x.l.shift, cycle: x.l.cycleNo, start: fmtDateTimeShort(x.l.startedAt), end: fmtDateTimeShort(x.l.endsAt), qty: x.l.qty ?? '', weight: x.l.weightKg ?? '', temp: x.l.temperature ?? '', hardness: x.l.hardness })),
-                cols: [{ label: 'Date', key: 'date', kind: 'date' }, { label: 'Job No.', key: 'job' }, { label: 'Component', key: 'product', width: 24 }, { label: 'Customer', key: 'customer', width: 24 }, { label: 'Furnace', key: 'furnace' }, { label: 'Shift', key: 'shift' }, { label: 'Cycle', key: 'cycle' }, { label: 'Start', key: 'start', width: 16 }, { label: 'End', key: 'end', width: 16 }, { label: 'Qty (nags)', key: 'qty', kind: 'num' }, { label: 'Weight (KG)', key: 'weight', kind: 'num' }, { label: 'Temp. (°C)', key: 'temp', kind: 'num' }, { label: 'Hardness', key: 'hardness' }],
-                totals: ['qty', 'weight'],
+                rows: rows.map((x) => ({ date: x.day, job: x.l.jobNo, product: x.product, customer: names ? x.customer : '', furnace: x.furnace, shift: x.l.shift, setup: x.l.setup === 2 ? '2nd' : '1st', cycle: x.l.cycleNo, start: fmtDateTimeShort(x.l.startedAt), end: fmtDateTimeShort(x.l.endsAt), qty: x.l.setup === 1 ? x.l.qty ?? '' : '', qty2: x.l.setup === 2 ? x.l.qty ?? '' : '', weight: x.l.weightKg ?? '', temp: x.l.temperature ?? '', hardness: x.l.hardness })),
+                cols: [{ label: 'Date', key: 'date', kind: 'date' }, { label: 'Job No.', key: 'job' }, { label: 'Component', key: 'product', width: 24 }, { label: 'Customer', key: 'customer', width: 24 }, { label: 'Furnace', key: 'furnace' }, { label: 'Shift', key: 'shift' }, { label: 'Setup', key: 'setup' }, { label: 'Cycle no.', key: 'cycle' }, { label: 'Start', key: 'start', width: 16 }, { label: 'End', key: 'end', width: 16 }, { label: '1st cycle (nags)', key: 'qty', kind: 'num' }, { label: '2nd cycle (nags)', key: 'qty2', kind: 'num' }, { label: 'Weight (KG)', key: 'weight', kind: 'num' }, { label: 'Temp. (°C)', key: 'temp', kind: 'num' }, { label: 'Hardness', key: 'hardness' }],
+                totals: totalQty2 ? ['qty', 'qty2'] : ['qty', 'weight'],
               })}
             />
           ) : undefined
@@ -78,7 +81,7 @@ export function HeatTreatmentReportsPage() {
             <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
           </label>
           <span className="muted" style={{ marginLeft: 'auto', fontSize: 12.5 }}>
-            {rows.length} batch{rows.length === 1 ? '' : 'es'} · {fmtNum(totalQty)} pcs{totalKg ? ` · ${fmtNum(totalKg)} KG` : ''}
+            {rows.length} batch{rows.length === 1 ? '' : 'es'} · {fmtNum(totalQty)} pcs{totalQty2 ? ` (2nd cycle ${fmtNum(totalQty2)})` : ''}{totalKg ? ` · ${fmtNum(totalKg)} KG` : ''}
           </span>
         </div>
         {rows.length === 0 ? (
@@ -114,7 +117,10 @@ export function HeatTreatmentReportsPage() {
                     <Conf g="party_names">
                       <td>{x.customer || '—'}</td>
                     </Conf>
-                    <td className="strong">{x.furnace}</td>
+                    <td className="strong">
+                      {x.furnace}
+                      <div className="sub">{x.l.setup === 2 ? '2nd cycle' : '1st cycle'}</div>
+                    </td>
                     <td className="nowrap">
                       {fmtDateTimeShort(x.l.startedAt)} → {fmtDateTimeShort(x.l.endsAt)}
                       <div className="sub">{hoursText(x.l.durationMinutes)}</div>

@@ -9,7 +9,7 @@ import { Badge, go } from './ui';
 import { fmtDate, fmtDateTime } from './format';
 
 interface Extras {
-  furnace: { id: number; name: string; shift: string; cycleNo: string; startedAt: string; endsAt: string; releasedAt: string | null; loadedBy: string }[];
+  furnace: { id: number; name: string; shift: string; setup: number; cycleNo: string; startedAt: string; endsAt: string; releasedAt: string | null; loadedBy: string }[];
   plan: { stage: string; rank: number; approvedBy: string; approvedAt: string; doneAt: string | null }[];
   dims: { id: number; reportNo: string; reportDate: string; conclusion: string; result: string }[];
 }
@@ -34,7 +34,7 @@ async function fetchExtras(jobNo: string): Promise<Extras> {
   ]);
   const name = new Map(furnaces.map((f) => [Number(f.id), String(f.name)]));
   return {
-    furnace: loads.map((l) => ({ id: Number(l.id), name: name.get(Number(l.furnace_id)) ?? 'Furnace', shift: l.shift ?? '', cycleNo: l.cycle_no ?? '', startedAt: l.started_at, endsAt: l.ends_at, releasedAt: l.released_at ?? null, loadedBy: l.loaded_by ?? '' })),
+    furnace: loads.map((l) => ({ id: Number(l.id), name: name.get(Number(l.furnace_id)) ?? 'Furnace', shift: l.shift ?? '', setup: Number(l.setup ?? 1), cycleNo: l.cycle_no ?? '', startedAt: l.started_at, endsAt: l.ends_at, releasedAt: l.released_at ?? null, loadedBy: l.loaded_by ?? '' })),
     plan: plan.map((p) => ({ stage: p.stage, rank: Number(p.rank), approvedBy: p.approved_by ?? '', approvedAt: p.approved_at, doneAt: p.done_at ?? null })),
     dims: dims.map((d) => {
       const res = ((d.lines ?? []) as DimLine[]).map((l) => lineResult({ ...l, samples: l.samples ?? [] }));
@@ -98,7 +98,7 @@ export function TraceExtras({ jobNo }: { jobNo: string }) {
             <tbody>
               {x.furnace.map((f) => (
                 <tr key={f.id}>
-                  <td className="strong">{f.name}</td>
+                  <td className="strong">{f.name}<div className="sub">{f.setup === 2 ? '2nd cycle' : '1st cycle'}</div></td>
                   <td>{f.shift || '—'}</td>
                   <td className="mono">{f.cycleNo || '—'}</td>
                   <td className="nowrap">{fmtDateTime(f.startedAt)}</td>

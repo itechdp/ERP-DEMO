@@ -1464,8 +1464,8 @@ select.filter { padding-right: 36px; }
 .fday-sky > span { position: absolute; top: 0; transform: translateX(-50%); }
 /* sun by day, moon by night */
 .sky { display: inline-flex; line-height: 0; }
-.sky-day { color: #f59e0b; animation: sky-spin 10s linear infinite; filter: drop-shadow(0 0 4px rgba(245, 158, 11, .55)); }
-.sky-night { color: #6366f1; animation: sky-sway 3.2s ease-in-out infinite; }
+.sky-day, .fstat .sky-day { color: #f59e0b; animation: sky-spin 10s linear infinite; filter: drop-shadow(0 0 4px rgba(245, 158, 11, .55)); }
+.sky-night, .fstat .sky-night { color: #6366f1; animation: sky-sway 3.2s ease-in-out infinite; }
 .sky-night svg { fill: #c7d2fe; }
 .sky-time { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; vertical-align: middle; }
 .fsky b { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
