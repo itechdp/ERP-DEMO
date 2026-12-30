@@ -383,6 +383,17 @@ export function jobWorkOutSpec(j: JobWorkOut, user: string, mode: 'detailed' | '
             },
           ]
         : []),
+      ...(j.cratesWeight
+        ? [
+            {
+              heading: 'Weight',
+              headers: ['Items (KG)', 'Empty Crates (KG)', 'Net Weight (KG)'],
+              spans: [2, 2, 2],
+              align: ['right', 'right', 'right'] as ('left' | 'center' | 'right')[],
+              rows: [{ cells: [r3(j.items.reduce((t, x) => t + (x.weightKg ?? 0), 0)), j.cratesWeight, r3(j.items.reduce((t, x) => t + (x.weightKg ?? 0), 0) - j.cratesWeight)] as SheetValue[], bold: true }],
+            },
+          ]
+        : []),
     ],
     notes: [
       ...(j.remarks ? [`Remarks : ${j.remarks}`] : []),

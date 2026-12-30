@@ -36,6 +36,8 @@ export interface JobWorkOut {
   partyReturnChallan: string;
   /** the bags / cartons of the challan (none when everything is loose) */
   packs: OutPack[];
+  /** migration 145: what all the empty crates weigh together, taken off the items' weight to give the net weight */
+  cratesWeight?: number;
 }
 export interface OutItem {
   line: number;
@@ -60,7 +62,7 @@ export interface OutPack {
   /** the empty bag/crate's own weight, weighed on its own; 0 when not used */
   tareWeight?: number;
 }
-export type OutInput = Omit<JobWorkOut, 'id' | 'status' | 'receivedOn' | 'receivedQty' | 'createdBy' | 'cratesReturned' | 'boxesReturned' | 'partyReturnChallan' | 'item' | 'qty' | 'uom' | 'jobNo' | 'items' | 'packs'> & {
+export type OutInput = Omit<JobWorkOut, 'id' | 'status' | 'receivedOn' | 'receivedQty' | 'createdBy' | 'cratesReturned' | 'boxesReturned' | 'partyReturnChallan' | 'item' | 'qty' | 'uom' | 'jobNo' | 'items' | 'packs' | 'cratesWeight'> & {
   items: { item: string; qty: number; uom: string; packNo?: number; weightKg?: number }[];
   packs: OutPack[];
 };
@@ -89,7 +91,10 @@ const n0 = (v: unknown) => (v == null ? 0 : Number(v));
 export async function fetchJobWorkOut(): Promise<JobWorkOut[]> {
   const { data, error } = await supabase.from('v_job_work_out').select('*').order('out_date', { ascending: false }).order('id', { ascending: false });
   fail(error);
+  // without migration 145 this read fails and no challan has a crates weight
+  const crates = new Map(((await supabase.from('v_job_work_out_crates').select('*')).data ?? []).map((r) => [Number(r.id), Number(r.crates_weight)]));
   return (data ?? []).map((r) => ({
+    cratesWeight: crates.get(Number(r.id)),
     id: Number(r.id),
     outNo: r.out_no as string,
     outDate: (r.out_date as string) ?? '',
@@ -140,6 +145,14 @@ export async function saveJobWorkOut(id: number | null, i: OutInput, user: strin
   });
   fail(error);
   return Number(data);
+}
+
+/** false when it could not be kept because migration 145 has not been run */
+export async function saveCratesWeight(id: number, kg: number): Promise<boolean> {
+  const { error } = await supabase.rpc('set_jwo_crates_weight', { p_id: id, p_weight: kg });
+  if (!error) return true;
+  if (/set_jwo_crates_weight|schema cache/i.test(error.message)) return false;
+  throw new Error(dbMessage(error as never));
 }
 
 export async function setJobWorkOutStatus(id: number, status: OutStatus, receivedOn?: string, receivedQty?: number) {

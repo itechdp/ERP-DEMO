@@ -655,6 +655,8 @@ select.filter { height: 40px; border: 1px solid var(--border); border-radius: 12
 .bag-tbl.jwo-items th:last-child, .bag-tbl.jwo-items td:last-child { width: 44px; }
 .bag-tbl.jwo-items .input, .bag-tbl.jwo-items select { width: 100%; min-width: 0; }
 .bag-tbl.jwo-items .input.num { text-align: right; }
+.bag-tbl.jwo-items select.input { padding-left: 10px; padding-right: 4px; }
+.bag-tbl.jwo-items th:nth-child(3), .bag-tbl.jwo-items td:nth-child(3) { width: 104px; }
 /* a bag / carton and the items inside it */
 .jwo-pack { border: 1px solid var(--border); border-left: 4px solid #1f8a82; border-radius: 12px; padding: 12px 14px 12px; margin-bottom: 14px; background: var(--surface-2); }
 .jwo-pack.jwo-loose { border-left-color: var(--border); background: var(--surface); }
@@ -2075,3 +2077,5 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .nav-head.current .chev { color: var(--primary); }
 .nav-item.nav-sub-head.current { color: var(--primary-ink, var(--primary)); font-weight: 700; }
 :root[data-theme='dark'] .nav-head.current, :root[data-theme='dark'] .nav-item.nav-sub-head.current { color: var(--text); }
+/* Job Work Out: the net weight, once a crate / bag weight is taken off */
+.jwo-net { display: inline-block; padding: 4px 12px; border-radius: 8px; background: var(--primary); color: var(--on-primary); font-size: 14px; font-weight: 700; margin-right: 6px; }
