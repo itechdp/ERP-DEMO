@@ -1,4 +1,4 @@
-import { Conf, Write } from '../auth/access';
+import { Conf, Write, useAccess } from '../auth/access';
 import { useMemo, useState } from 'react';
 import {
   Activity as ActivityIcon,
@@ -47,6 +47,7 @@ const FEED_ICON: Record<Activity['kind'], typeof Play> = {
 
 export function Dashboard({ navigate }: { navigate: (r: string) => void }) {
   const { state, openTrace, openAction, refresh, loadedAt } = useStore();
+  const { canRead } = useAccess();
   const [showAll, setShowAll] = useState(false);
   const waiting = pendingSteps(state).length;
   const { due: followDue, loading: followLoading } = useFollowups();
@@ -176,9 +177,11 @@ export function Dashboard({ navigate }: { navigate: (r: string) => void }) {
         <Kpi label="Today's Dispatch" value={d.todayQty} unit="PCS" hint={`${d.todayCount} dispatch${d.todayCount === 1 ? '' : 'es'} today`} icon={Truck} tone="teal" onClick={() => navigate('dispatch')} />
       </div>
       {/* NALCO aluminium prices: every grade of the latest circular, between the first cards and the stage cards */}
-      <div className="mb-lg np-full">
-        <MetalPriceCard />
-      </div>
+      {canRead('metal_prices') && (
+        <div className="mb-lg np-full">
+          <MetalPriceCard />
+        </div>
+      )}
       <div className="kpis k5 k7">
         <Kpi label="At Cutting" value={d.stage.cutting.jobs} unit="jobs" hint={`${fmtNum(d.stage.cutting.wip)} PCS`} icon={Scissors} tone="amber" onClick={() => navigate('cutting')} />
         <Kpi label="At Forging" value={d.stage.forging.jobs} unit="jobs" hint={`${fmtNum(d.stage.forging.wip)} PCS`} icon={Hammer} tone="amber" onClick={() => navigate('forging')} />

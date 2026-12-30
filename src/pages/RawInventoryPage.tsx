@@ -1,6 +1,6 @@
 import * as api from '../db/api';
 import { Conf, searchable, useAccess, canSee, Write, searchableCol } from '../auth/access';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownToLine, Boxes, Eye, Layers, MapPin, PackagePlus, PackageX, Pencil, Send, ShieldCheck, Trash2 } from 'lucide-react';
 import type { RawMaterialLot } from '../store/types';
 import { lotDeleteReason } from '../store/deletable';
@@ -45,6 +45,7 @@ export function RawInventoryPage() {
   const [toF, setToF] = useState('');
   const lots = state.rawMaterials;
   const [opened, setOpened] = useState<string | null>(null); // the material + OD card whose receipts and issues are shown
+  const cards = useStockCardKeys();
 
   const totalQty = lots.reduce((t, l) => t + l.availableQty, 0);
   const totalKg = lots.reduce((t, l) => t + lotAvailableWeight(l), 0);
@@ -118,14 +119,15 @@ export function RawInventoryPage() {
               }
             />
           )}
-          {/* five cards to a row; more rows scroll up inside the box */}
-          <div className="grid stock-cards">
+          {/* five cards to a row; more rows scroll up inside the box. By keyboard: ↓ goes into the cards, the arrows move between them */}
+          <div className="grid stock-cards" ref={cards.ref} onKeyDown={cards.onKeyDown}>
             {groups.map((g) => (
               <button
                 key={g.key}
                 className="kpi"
                 style={{ boxShadow: 'none' }}
                 title="See receipts and issues"
+                data-key={g.key}
                 onClick={() => setOpened(g.key)}
               >
                 <div className="kpi-top">
@@ -399,7 +401,7 @@ export function RawInventoryPage() {
             </div>
           ))}
       </div>
-      {opened && <MaterialHistoryModal materialKeyOf={opened} onClose={() => setOpened(null)} />}
+      {opened && <MaterialHistoryModal materialKeyOf={opened} onClose={() => { setOpened(null); cards.back(opened); }} />}
       {qcLot && <LotQcModal lot={qcLot} onClose={() => setQcLot(null)} />}
       {adjusting && <RawAdjustModal lot={adjusting} onClose={() => setAdjusting(null)} />}
       {locating && <LotLocationModal lot={locating} onClose={() => setLocating(null)} />}
@@ -414,6 +416,63 @@ export function RawInventoryPage() {
       />
     </>
   );
+}
+
+/**
+ * The stock cards without a mouse: ↓ on the page goes to the first card, ← → ↑ ↓ (Home / End) move between cards and the box scrolls
+ * along, Enter opens one. At the top or bottom row the arrow is left alone, so it scrolls the page as usual.
+ */
+function useStockCardKeys() {
+  const ref = useRef<HTMLDivElement>(null);
+  const list = () => [...(ref.current?.querySelectorAll<HTMLButtonElement>('button.kpi') ?? [])];
+  const go = (card?: HTMLElement) => {
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: 'nearest' });
+  };
+  const dialogOpen = () => !!document.querySelector('.overlay, .drawer, [role="dialog"]');
+
+  useEffect(() => {
+    const enter = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowDown' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || dialogOpen()) return;
+      const here = document.activeElement;
+      const box = ref.current?.getBoundingClientRect();
+      // only from the page itself, and only while the cards are in view (further down the page ↓ keeps scrolling)
+      if ((here && here !== document.body && !here.matches('main.content')) || !box || box.top < 0 || box.top > window.innerHeight * 0.75) return;
+      const first = list()[0];
+      if (!first) return;
+      e.preventDefault();
+      ref.current!.scrollTop = 0;
+      go(first);
+    };
+    window.addEventListener('keydown', enter);
+    return () => window.removeEventListener('keydown', enter);
+  }, []);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const all = list();
+    const at = all.indexOf(e.target as HTMLButtonElement);
+    if (at < 0) return;
+    const perRow = all.filter((c) => c.offsetTop === all[0].offsetTop).length;
+    const last = all.length - 1;
+    let next = at;
+    if (e.key === 'ArrowRight') next = at + 1;
+    else if (e.key === 'ArrowLeft') next = at - 1;
+    else if (e.key === 'ArrowUp') next = at - perRow;
+    // from the row above a short last row, ↓ still reaches that row
+    else if (e.key === 'ArrowDown') next = at + perRow <= last ? at + perRow : Math.floor(at / perRow) < Math.floor(last / perRow) ? last : at;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = last;
+    else return;
+    if (next === at || next < 0 || next > last) return;
+    e.preventDefault();
+    go(all[next]);
+  };
+
+  /** after a card's window closes, the keyboard is back on that card (unless another window took its place) */
+  const back = (key: string) => window.setTimeout(() => { if (!dialogOpen()) go(list().find((c) => c.dataset.key === key)); }, 0);
+
+  return { ref, onKeyDown, back };
 }
 
 /** a stock card opened: everything received of that material + OD, and everything that went out of it */

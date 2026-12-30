@@ -714,11 +714,20 @@ interface ItemRow {
 interface PackRow {
   /** 'Bag', 'Carton', or any other word ('Other' when the word is not typed yet) */
   type: string;
+  /** the pack as weighed — on its own (net) when no crate / bag is weighed, else with it (gross) */
   weight: string;
+  /** migration 143: the empty crate / bag, weighed on its own; the net weight is worked out as weight − tare */
+  tare: string;
   items: ItemRow[];
 }
 const blankItem = (uom = 'KG'): ItemRow => ({ item: '', qty: '', uom, weight: '' });
-const blankPack = (type = 'Bag', uom = 'KG'): PackRow => ({ type, weight: '', items: [blankItem(uom)] });
+const blankPack = (type = 'Bag', uom = 'KG'): PackRow => ({ type, weight: '', tare: '', items: [blankItem(uom)] });
+/** the net weight of a pack (weight − tare); undefined when nothing is typed */
+const netOf = (k: PackRow): number | undefined => {
+  if (k.weight.trim() === '') return undefined;
+  return Math.max(0, Math.round((Number(k.weight) - (k.tare.trim() === '' ? 0 : Number(k.tare))) * 1000) / 1000);
+};
+const tareErr = (k: PackRow) => (k.tare.trim() === '' ? null : !(Number(k.tare) >= 0) ? 'A number, 0 or above' : k.weight.trim() !== '' && Number(k.tare) > Number(k.weight) ? 'More than the weight' : null);
 /** the select shows Bag / Carton / Other; Other opens a box for the word */
 const packChoice = (t: string) => (PACKS.includes(t) ? t : 'Other');
 const filled = (r: ItemRow) => r.item.trim() !== '' || r.qty.trim() !== '' || r.weight.trim() !== '';
@@ -746,7 +755,7 @@ function ItemsTable({ rows, setRows, label }: { rows: ItemRow[]; setRows: (f: (l
             return (
               <tr key={i}>
                 <td>
-                  <input className={`input ${err === 'Enter the item' ? 'bad' : ''}`} value={r.item} onChange={(e) => setRow(i, { item: e.target.value })} placeholder="e.g. Brass Bush" aria-label={`${label} item ${i + 1} name`} />
+                  <input className={`input ${err === 'Enter the item' ? 'bad' : ''}`} list="jwo-item-names" value={r.item} onChange={(e) => setRow(i, { item: e.target.value })} placeholder="e.g. Brass Bush" aria-label={`${label} item ${i + 1} name`} />
                 </td>
                 <td>
                   <input className={`input num ${err === 'Enter the quantity' ? 'bad' : ''}`} type="number" inputMode="decimal" min={0} step="any" value={r.qty} onChange={(e) => setRow(i, { qty: e.target.value })} aria-label={`${label} item ${i + 1} quantity`} />
@@ -780,6 +789,8 @@ function ItemsTable({ rows, setRows, label }: { rows: ItemRow[]; setRows: (f: (l
 
 function OutForm({ entry, items, onClose, onSaved }: { entry: JobWorkOut | null; items: JobWorkOut[]; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const { masters, toast } = useStore();
+  // item names used on earlier Job Work Out challans — offered as suggestions, typing anything new still works
+  const itemNames = useMemo(() => [...new Set(items.flatMap((j) => j.items.map((x) => x.item)).filter(Boolean))].sort(), [items]);
   const [f, setF] = useState({
     outNo: entry?.outNo ?? suggest(items.map((x) => x.outNo), 'JWO'),
     // a new challan gets the next number of its own series; an older entry keeps what it had
@@ -798,7 +809,7 @@ function OutForm({ entry, items, onClose, onSaved }: { entry: JobWorkOut | null;
   });
   // the items: the loose ones, and the bags / cartons each holding items of its own
   const [loose, setLoose] = useState<ItemRow[]>(entry ? entry.items.filter((x) => !x.packNo).map(toRow) : [blankItem()]);
-  const [packs, setPacks] = useState<PackRow[]>(entry ? entry.packs.map((k) => ({ type: k.packType || 'Bag', weight: k.weightKg != null ? String(k.weightKg) : '', items: entry.items.filter((x) => x.packNo === k.packNo).map(toRow) })) : [blankPack('Bag')]); // a new challan starts with Bag 1 (one blank item in it) and the loose items
+  const [packs, setPacks] = useState<PackRow[]>(entry ? entry.packs.map((k) => ({ type: k.packType || 'Bag', weight: (k.grossWeight ?? k.weightKg) != null ? String(k.grossWeight ?? k.weightKg) : '', tare: k.tareWeight ? String(k.tareWeight) : '', items: entry.items.filter((x) => x.packNo === k.packNo).map(toRow) })) : [blankPack('Bag')]); // a new challan starts with Bag 1 (one blank item in it) and the loose items
   const [busy, setBusy] = useState(false);
   const [format, setFormat] = useState<'detailed' | 'summary'>('detailed');
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -809,7 +820,7 @@ function OutForm({ entry, items, onClose, onSaved }: { entry: JobWorkOut | null;
   const looseUsed = loose.filter(filled);
   const packItems = packs.flatMap((k) => k.items);
   const allItems = [...looseUsed, ...packItems];
-  const itemsOk = allItems.length > 0 && allItems.every((r) => !itemErr(r)) && packs.every((k) => k.items.length > 0 && (k.weight.trim() === '' || Number(k.weight) >= 0));
+  const itemsOk = allItems.length > 0 && allItems.every((r) => !itemErr(r)) && packs.every((k) => k.items.length > 0 && (k.weight.trim() === '' || Number(k.weight) >= 0) && !tareErr(k));
   // "Bag 1", "Bag 2", "Carton 1" … numbered within each kind
   const labels = packs.map((k, i) => `${k.type === 'Other' ? 'Pack' : k.type} ${packs.slice(0, i + 1).filter((x) => x.type === k.type).length}`);
   const weightTotal = Math.round(allItems.reduce((t, r) => t + (Number(r.weight) || 0), 0) * 1000) / 1000;
@@ -856,7 +867,7 @@ function OutForm({ entry, items, onClose, onSaved }: { entry: JobWorkOut | null;
           ...looseUsed.map((r) => ({ item: r.item.trim(), qty: Number(r.qty), uom: r.uom, weightKg: r.weight.trim() === '' ? undefined : Number(r.weight) })),
           ...packs.flatMap((k, n) => k.items.map((r) => ({ item: r.item.trim(), qty: Number(r.qty), uom: r.uom, packNo: n + 1, weightKg: r.weight.trim() === '' ? undefined : Number(r.weight) }))),
         ],
-        packs: packs.map((k, n) => ({ packNo: n + 1, packType: k.type.trim() || 'Bag', weightKg: k.weight.trim() === '' ? undefined : Number(k.weight) })),
+        packs: packs.map((k, n) => ({ packNo: n + 1, packType: k.type.trim() || 'Bag', weightKg: netOf(k), grossWeight: k.weight.trim() === '' ? undefined : Number(k.weight), tareWeight: k.tare.trim() === '' ? undefined : Number(k.tare) })),
       };
       await saveJobWorkOut(entry?.id ?? null, input, currentUserName());
       toast({ kind: 'success', title: entry ? 'Challan updated' : 'Challan saved', message: `${f.challanNo || f.outNo} · ${allItems.length} item${allItems.length === 1 ? '' : 's'}${packs.length ? ` in ${packs.length} pack${packs.length === 1 ? '' : 's'}` : ''}${cs || bs ? ` · ${cs} crates, ${bs} boxes` : ''}` });
@@ -933,6 +944,11 @@ function OutForm({ entry, items, onClose, onSaved }: { entry: JobWorkOut | null;
           </Field>
         </div>
 
+        <datalist id="jwo-item-names">
+          {itemNames.map((x) => (
+            <option key={x} value={x} />
+          ))}
+        </datalist>
         <div className="section-label">Packing &amp; items</div>
         <p className="muted text-sm" style={{ margin: '0 0 8px' }}>Choose what you are adding. A bag, carton or box holds items inside it; items that are not in one go under “Loose items”.</p>
         <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-start', marginBottom: 14 }}>
@@ -962,11 +978,16 @@ function OutForm({ entry, items, onClose, onSaved }: { entry: JobWorkOut | null;
                 <span className="muted text-sm">Weight (KG)</span>
                 <input className={`input num ${k.weight.trim() !== '' && !(Number(k.weight) >= 0) ? 'bad' : ''}`} type="number" inputMode="decimal" min={0} step="any" value={k.weight} onChange={(e) => setPack(n, { weight: e.target.value })} placeholder="optional" />
               </label>
+              <label className="jwo-pack-w" title="The empty bag / crate, weighed on its own — the net weight is worked out for you">
+                <span className="muted text-sm">Crate / Bag (KG)</span>
+                <input className={`input num ${tareErr(k) ? 'bad' : ''}`} type="number" inputMode="decimal" min={0} step="any" value={k.tare} onChange={(e) => setPack(n, { tare: e.target.value })} placeholder="optional" />
+              </label>
               <span style={{ flex: 1 }} />
               <button type="button" className="icon-btn danger" title={`Remove ${labels[n]} and its items`} aria-label={`Remove ${labels[n]}`} onClick={() => setPacks((l) => l.filter((_, i) => i !== n))}>
                 <Trash2 size={16} />
               </button>
             </div>
+            {Number(k.tare) > 0 && <div className="muted text-sm" style={{ margin: '0 0 8px' }}>Net weight: {netOf(k)} KG (weight {k.weight || 0} KG − crate / bag {k.tare} KG)</div>}
             {k.items.length === 0 && <div className="callout warn" style={{ margin: '0 0 8px' }}>This {k.type.toLowerCase()} has no items. Add one, or remove it.</div>}
             <ItemsTable rows={k.items} setRows={setPackItems(n)} label={labels[n]} />
           </div>

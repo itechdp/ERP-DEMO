@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { currentUserName } from '../auth/access';
-import { Field, Modal, NumInput } from '../components/ui';
+import { Field, NumInput, PageHeader } from '../components/ui';
 import { fmtNum } from '../components/format';
 import { getProduct } from '../store/engine';
 import { useStore } from '../store/StoreContext';
@@ -45,8 +46,8 @@ const firstEnd = (fu: Fu, jobNo: string) => fu.loadsOfJob(jobNo).filter((l) => l
 
 /**
  * Load a batch into a furnace — or correct one that was entered. A job can go into several batches (4,500 pieces as 1,500 + 1,500 + 1,500), each with
- * its own furnace, pieces (nags), weight and times. The end time fills itself from the start time and the hours of the cycle, and the 2nd cycle of the
- * same pieces is booked with the 1st: it starts when the 1st ends. A furnace cannot have two batches at the same time (the database says which).
+ * its own furnace, pieces (nags), weight and times. The end time fills itself from the start time and the hours of the cycle. The 2nd cycle of the
+ * same pieces is optional: switch on "Needs a 2nd cycle" and it is booked with the 1st, starting when the 1st ends. A furnace cannot have two batches at the same time (the database says which).
  */
 export function AssignModal({ jobNo, furnaceId, batches, edit, fu, onClose, onDone }: { jobNo?: string; furnaceId?: number; batches?: WaitingBatch[]; edit?: FurnaceLoad; fu: Fu; onClose: () => void; onDone: () => void | Promise<void> }) {
   const { state, toast } = useStore();
@@ -62,7 +63,7 @@ export function AssignModal({ jobNo, furnaceId, batches, edit, fu, onClose, onDo
   /** null = start + hours; a value = an end time typed by hand */
   const [endTyped, setEndTyped] = useState<string | null>(edit ? toLocalInput(edit.endsAt) : null);
   const [shiftTyped, setShiftTyped] = useState<'' | 'AM' | 'PM' | null>(edit?.shift ?? null);
-  const [second, setSecond] = useState(true);
+  const [second, setSecond] = useState(false);
   /** null = the same furnace as the 1st cycle */
   const [fid2Typed, setFid2] = useState<string | null>(null);
   const fid2 = fid2Typed ?? fid;
@@ -78,9 +79,16 @@ export function AssignModal({ jobNo, furnaceId, batches, edit, fu, onClose, onDo
   const [hardness, setHardness] = useState(edit?.hardness ?? '');
   const [remarks, setRemarks] = useState(edit?.remarks ?? '');
   const [busy, setBusy] = useState(false);
+  // a page of its own: start at the top, with the cursor in the first field
+  const form = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    form.current?.querySelector<HTMLElement>('select, input')?.focus({ preventScroll: true });
+  }, []);
 
   const end = endTyped ?? addHours(start, hours);
   const shift = shiftTyped ?? (start ? shiftOf(new Date(start)) : '');
+  const jobCard = state.jobs.find((j) => j.jobNo === job);
   const both = !edit && setup === 1 && second;
   const start2 = start2Typed ?? end;
   const end2 = end2Typed ?? addHours(start2, hours2);
@@ -91,13 +99,13 @@ export function AssignModal({ jobNo, furnaceId, batches, edit, fu, onClose, onDo
   const time2Err = !both ? null : timeError(start2, end2) ?? (new Date(start2) < new Date(end) ? 'The 2nd cycle starts after the 1st ends' : null);
   const valid = !!job && !!fid && q > 0 && !qtyErr && !timeErr && !time2Err && (!both || !!fid2);
   const furnaceName = fu.furnaces.find((f) => f.id === Number(fid))?.name;
-  const jobCard = state.jobs.find((j) => j.jobNo === job);
   const item = jobCard ? getProduct(state, jobCard.productId).name : '';
   const num = (v: string) => (v.trim() === '' ? undefined : Number(v));
   const cycleName = setup === 2 ? '2nd cycle' : '1st cycle';
 
   const pickJob = (j: string) => {
     setJob(j);
+    setSecond(false);
     const r = leftToLoad(state, fu, j, undefined, cycleDue(state, fu, j));
     setQty(r.left ? String(r.left) : '');
     setStart(startFor(j));
@@ -129,24 +137,18 @@ export function AssignModal({ jobNo, furnaceId, batches, edit, fu, onClose, onDo
   const heading = (text: string) => <div className="strong" style={{ gridColumn: '1 / -1' }}>{text}</div>;
 
   return (
-    <Modal
-      dialog
-      open
-      onClose={onClose}
-      size="lg"
-      title={edit ? `Correct batch — ${edit.jobNo} (${cycleName})` : jobNo ? `Load furnace — ${jobNo}` : `Load ${furnaceName ?? 'furnace'}`}
-      subtitle={[item, room.total ? `${fmtNum(room.total)} pieces ${setup === 2 ? 'through the 1st cycle' : 'at Heat Treatment'} · ${fmtNum(room.loaded)} already in ${setup === 2 ? 'the 2nd' : 'batches'} · ${fmtNum(room.left)} left` : ''].filter(Boolean).join(' · ') || undefined}
-      footer={
-        <>
-          <button className="btn" onClick={onClose}>
-            Cancel
+    <>
+      <PageHeader
+        eyebrow="Workflow · Heat Treatment"
+        title={edit ? `Correct batch — ${edit.jobNo} (${cycleName})` : jobNo ? `Load furnace — ${jobNo}` : `Load ${furnaceName ?? 'furnace'}`}
+        subtitle={[item, room.total ? `${fmtNum(room.total)} pieces ${setup === 2 ? 'through the 1st cycle' : 'at Heat Treatment'} · ${fmtNum(room.loaded)} already in ${setup === 2 ? 'the 2nd' : 'batches'} · ${fmtNum(room.left)} left` : ''].filter(Boolean).join(' · ') || undefined}
+        actions={
+          <button className="btn btn-subtle" onClick={onClose} disabled={busy}>
+            <ArrowLeft size={15} /> Back
           </button>
-          <button className="btn btn-primary" disabled={!valid || busy} onClick={() => void save()}>
-            {edit ? 'Save changes' : both ? 'Save both cycles' : 'Save batch'}
-          </button>
-        </>
-      }
-    >
+        }
+      />
+      <div className="card" style={{ padding: 20 }} ref={form}>
       <div className="form-grid three">
         {!jobNo && !edit && (
           <Field label="Job" required hint={batches?.length ? 'Pieces waiting at Heat Treatment' : 'Nothing is waiting at Heat Treatment'}>
@@ -198,9 +200,9 @@ export function AssignModal({ jobNo, furnaceId, batches, edit, fu, onClose, onDo
         </Field>
 
         {!edit && setup === 1 && (
-          <label className="check-row" style={{ gridColumn: '1 / -1' }}>
-            <input type="checkbox" checked={second} onChange={(ev) => setSecond(ev.target.checked)} />
-            Book the 2nd cycle too
+          <label className="check-row" style={{ gridColumn: '1 / -1', alignItems: 'center', cursor: 'pointer' }}>
+            <button type="button" role="switch" aria-checked={second} className={`tg ${second ? 'on' : ''}`} onClick={() => setSecond((v) => !v)} />
+            Needs a 2nd cycle
           </label>
         )}
         {both && (
@@ -232,6 +234,15 @@ export function AssignModal({ jobNo, furnaceId, batches, edit, fu, onClose, onDo
           <input className="input" value={remarks} onChange={(ev) => setRemarks(ev.target.value)} />
         </Field>
       </div>
-    </Modal>
+      <div className="form-actions">
+        <button className="btn" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+        <button className="btn btn-primary" disabled={!valid || busy} onClick={() => void save()}>
+          {edit ? 'Save changes' : both ? 'Save both cycles' : 'Save batch'}
+        </button>
+      </div>
+      </div>
+    </>
   );
 }

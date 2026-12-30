@@ -267,6 +267,9 @@ export function payablesSpec(rows: SupplierPayable[], user: string): SheetSpec {
 // ---------------------------------------------------------------- workflow
 /** a pack's weight: the weight typed for the bag / carton itself, else what its items weigh */
 const packWeight = (j: JobWorkOut, k: { packNo: number; weightKg?: number }) => k.weightKg ?? j.items.filter((x) => x.packNo === k.packNo).reduce((t, x) => t + (x.weightKg ?? 0), 0);
+/** a pack's weight cell: the net weight, and — when it was weighed as gross with a crate/bag weighed on its own — how that was worked out */
+const packWeightCell = (j: JobWorkOut, k: { packNo: number; weightKg?: number; tareWeight?: number; grossWeight?: number }): SheetValue =>
+  k.tareWeight ? `${r3(packWeight(j, k)) || 0} (gross ${r3(k.grossWeight ?? 0)} − crate/bag ${r3(k.tareWeight)})` : packWeight(j, k) || '';
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 /** the quantity of some items as one number and one unit — or, with mixed units, "100 PCS + 20 KG" */
 function qtyCells(items: { qty: number; uom: string }[]): [SheetValue, string] {
@@ -336,7 +339,7 @@ export function jobWorkOutSpec(j: JobWorkOut, user: string, mode: 'detailed' | '
                 const inside = j.items.filter((x) => x.packNo === k.packNo);
                 const kind = j.packs.filter((y) => y.packType === k.packType && y.packNo <= k.packNo).length;
                 const name = `${k.packType === 'Other' ? 'Pack' : k.packType} ${kind}`;
-                return [{ cells: ['', `${name} — ${inside.length} item${inside.length === 1 ? '' : 's'}`, '', '', back ? '' : k.weightKg ?? ''] as SheetValue[], bold: true }, ...inside.map(itemRow)];
+                return [{ cells: ['', `${name} — ${inside.length} item${inside.length === 1 ? '' : 's'}`, '', '', back ? '' : packWeightCell(j, k)] as SheetValue[], bold: true }, ...inside.map(itemRow)];
               }),
               ...(j.items.some((x) => !x.packNo) ? [{ cells: ['', 'Loose items', '', '', ''] as SheetValue[], bold: true }, ...j.items.filter((x) => !x.packNo).map(itemRow)] : []),
             ];

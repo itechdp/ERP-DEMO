@@ -144,6 +144,27 @@ export async function releaseFurnaceLoad(id: number) {
 }
 
 /**
+ * Release a running batch. When it is a 1st cycle with its 2nd cycle booked for later, the 2nd starts now instead (same furnace, same hours):
+ * the 1st is recorded as ending now, so the pieces can go on — also into the same furnace. Returns true when the 2nd cycle was started.
+ */
+export async function releaseAndStartNext(load: FurnaceLoad, loads: FurnaceLoad[], user: string): Promise<boolean> {
+  const now = new Date();
+  const next = load.setup === 1 ? loads.filter((l) => l.jobNo === load.jobNo && l.setup === 2 && !l.releasedAt && Date.parse(l.startedAt) > now.getTime()).sort((a, b) => a.startedAt.localeCompare(b.startedAt))[0] : undefined;
+  if (!next || !load.qty || !next.qty) {
+    await releaseFurnaceLoad(load.id);
+    return false;
+  }
+  const same = (l: FurnaceLoad) => ({ jobNo: l.jobNo, furnaceId: l.furnaceId, cycleNo: l.cycleNo, qty: l.qty!, weightKg: l.weightKg, temperature: l.temperature, hardness: l.hardness, remarks: l.remarks, setup: l.setup });
+  await saveBatch(load.id, { ...same(load), shift: load.shift, start: new Date(load.startedAt), end: now }, user);
+  try {
+    await saveBatch(next.id, { ...same(next), shift: now.getHours() < 12 ? 'AM' : 'PM', start: now, end: new Date(now.getTime() + next.durationMinutes * 60_000) }, user);
+  } catch (e) {
+    throw new Error(`The 1st cycle is released, but the 2nd could not start now and keeps its booked time. ${e instanceof Error ? e.message : ''}`);
+  }
+  return true;
+}
+
+/**
  * The furnaces and what is loaded in them. A load whose timer has run out counts as free (it is released for good the next time a
  * batch is loaded or Heat Treatment is completed). Re-read on every store reload, as soon as another device changes a furnace
  * (Realtime broadcast), whenever this window is looked at again, and once a minute so the timers stay current.

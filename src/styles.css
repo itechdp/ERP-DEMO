@@ -1233,6 +1233,7 @@ select.filter { padding-right: 36px; }
 .stock-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; max-height: 420px; overflow-y: auto; padding: 2px 6px 6px 2px; scrollbar-width: thin; }
 @media (max-width: 1100px) { .grid.stock-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .stock-cards .kpi { min-width: 0; padding: 16px; }
+.stock-cards .kpi:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 /* one tint for every card (the colour cycle of .grid > .kpi would suggest a status where there is none) */
 .grid.stock-cards > .kpi:nth-child(n) { --tone: var(--teal); --tone-bg: var(--teal-bg); }
 .stock-cards .kpi-label { font-size: 13px; }
@@ -1435,8 +1436,8 @@ select.filter { padding-right: 36px; }
 .fcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
 .fcard { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px 12px; display: grid; gap: 12px; box-shadow: var(--shadow-sm); position: relative; overflow: hidden; }
 .fcard::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--neutral-bd); }
-.fcard-run::before { background: linear-gradient(90deg, var(--info), var(--accent-ink)); }
-.fcard-free::before { background: var(--good); }
+.fcard-run::before { background: var(--primary); }
+.fcard-free::before { background: var(--primary); }
 .fcard-off { opacity: .72; }
 .fcard-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; margin-top: 4px; }
 .fcard-name { font-weight: 700; font-size: 16px; margin-bottom: 5px; }
@@ -1479,9 +1480,11 @@ select.filter { padding-right: 36px; }
 .fday-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-3); margin-top: 3px; }
 .fqueue-empty { padding: 18px; color: var(--text-3); font-size: 13px; }
 .fqueue-list { list-style: none; margin: 0; padding: 4px 12px 12px; display: grid; gap: 8px; }
-.fqueue-list li { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.fqueue-list li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: start; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
 .fq-rank { width: 30px; height: 30px; border-radius: 50%; display: grid; place-content: center; background: var(--primary-50); color: var(--primary-ink); font-weight: 700; font-size: 12px; }
-.fq-main { display: grid; gap: 3px; min-width: 0; font-size: 13px; }
+.fq-main { display: grid; gap: 6px; min-width: 0; font-size: 13px; }
+.fq-top, .fq-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fq-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 
 /* ---------------------------------------------------------------- compact furnace / planning tweaks */
 .plan-tbl td, .plan-tbl th { padding-top: 8px; padding-bottom: 8px; }
@@ -2014,8 +2017,10 @@ main.content:focus { outline: none; }
 @media (max-width: 1000px) { .htc-grid { grid-template-columns: 1fr; } }
 .inline-date { display: inline-flex; align-items: center; gap: 6px; }
 .inline-date .input { width: 150px; }
-.batch-list { display: grid; gap: 4px; }
-.batch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.batch-list { display: grid; grid-template-columns: repeat(5, max-content); align-items: center; column-gap: 14px; row-gap: 2px; font-size: 12.5px; }
+.batch-head { grid-column: 1 / -1; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); margin-top: 6px; }
+.batch-head:first-child { margin-top: 0; }
+.batch-list .chip { justify-self: start; }
 
 /* the search box of a long drop-down list */
 .dd-menu .dd-search { position: sticky; top: -6px; display: block; width: 100%; margin: -6px 0 6px; padding: 9px 12px; border: 0; border-bottom: 1px solid var(--border); border-radius: 12px 12px 0 0; background: var(--surface); font: inherit; font-size: 13.5px; color: var(--text); outline: none; z-index: 1; }
@@ -2054,3 +2059,19 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 /* Dispatch: a bag that has been added (Add bag) shows its numbers in green */
 .bag-done input.input { background: var(--good-bg); border-color: var(--good-bd); color: var(--good); font-weight: 700; }
 .bag-done td.muted { color: var(--good); font-weight: 700; }
+
+/* furnace card: time booked for later — striped on the day strip, and listed under it */
+.fday-reserved { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: repeating-linear-gradient(135deg, #475569 0 4px, #94a3b8 4px 8px); }
+.freserved { display: grid; gap: 4px; font-size: 12px; color: var(--text); padding: 8px 10px; border: 1px dashed #475569; border-radius: 10px; }
+.fkey { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.fkey-run { background: #1e3a8a; }
+.fkey-reserved { background: repeating-linear-gradient(135deg, #475569 0 3px, #94a3b8 3px 6px); }
+.fday-busy { background: #1e3a8a; opacity: 1; }
+.chip.chip-reserved { background: #e2e8f0; color: #334155; }
+.fcard-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+/* side menu: the headings leading to the page being shown (the page itself is .nav-item.active) */
+.nav-head.current { background: var(--primary-50); color: var(--primary-ink, var(--primary)); font-weight: 700; }
+.nav-head.current .gi { background: var(--primary); color: var(--on-primary); }
+.nav-head.current .chev { color: var(--primary); }
+.nav-item.nav-sub-head.current { color: var(--primary-ink, var(--primary)); font-weight: 700; }
+:root[data-theme='dark'] .nav-head.current, :root[data-theme='dark'] .nav-item.nav-sub-head.current { color: var(--text); }

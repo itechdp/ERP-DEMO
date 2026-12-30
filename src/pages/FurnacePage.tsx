@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Flame, Pencil, Plus, Power, Timer, Trash2 } from 'lucide-react';
-import { Write } from '../auth/access';
+import { CheckCircle2, Flame, Pencil, Plus, Power, Timer, Trash2 } from 'lucide-react';
+import { Write, currentUserName } from '../auth/access';
 import { Empty, Field, JobLink, Modal, PageHeader } from '../components/ui';
 import { fmtNum } from '../components/format';
-import { AssignModal, type WaitingBatch } from '../furnaces/AssignModal';
+import { AssignModal, leftToLoad, type WaitingBatch } from '../furnaces/AssignModal';
 import { SkyIcon, SkyTime } from '../furnaces/SkyIcon';
-import { deleteFurnace, fmtDateTimeShort, fmtLeft, fmtTime, isDayTime, releaseFurnaceLoad, saveFurnace, useFurnaces, type Furnace, type FurnaceLoad } from '../furnaces/service';
+import { deleteFurnace, fmtDateTimeShort, fmtLeft, fmtTime, isDayTime, releaseAndStartNext, saveFurnace, useFurnaces, type Furnace, type FurnaceLoad } from '../furnaces/service';
 import { usePlan } from '../planning/usePlan';
 import { clampPriority, jobPriority, priorityChip, priorityName } from '../planning/priority';
 import { getJob, getProduct } from '../store/engine';
@@ -34,8 +34,8 @@ function Ring({ pct, big, small, tone }: { pct: number; big: string; small: stri
   );
 }
 
-/** today's 24 hours — night, day (6 AM – 6 PM), night — with the sun or moon at the time now; the bar is the time this furnace is busy */
-function DayStrip({ load, now }: { load: FurnaceLoad | null; now: number }) {
+/** today's 24 hours — night, day (6 AM – 6 PM), night — with the sun or moon at the time now; the bar is the time this furnace is busy, the striped part is reserved */
+function DayStrip({ load, booked, now }: { load: FurnaceLoad | null; booked: FurnaceLoad[]; now: number }) {
   const start = midnight(now);
   const clip = (t: number) => Math.min(DAY, Math.max(0, t - start)) / DAY;
   const a = load ? clip(Date.parse(load.startedAt)) : 0;
@@ -48,6 +48,11 @@ function DayStrip({ load, now }: { load: FurnaceLoad | null; now: number }) {
       <div className="fday-track">
         <span className="fday-day" />
         {load && b > a && <span className="fday-busy" style={{ left: `${a * 100}%`, width: `${(b - a) * 100}%` }} />}
+        {booked.map((l) => {
+          const from = clip(Date.parse(l.startedAt));
+          const to = clip(Date.parse(l.endsAt));
+          return to > from && <span key={l.id} className="fday-reserved" title={`Reserved: ${l.jobNo}`} style={{ left: `${from * 100}%`, width: `${(to - from) * 100}%` }} />;
+        })}
         <span className="fday-now" style={{ left: `${clip(now) * 100}%` }} />
       </div>
       <div className="fday-scale">
@@ -66,7 +71,7 @@ function DayStrip({ load, now }: { load: FurnaceLoad | null; now: number }) {
  * waiting for a furnace, ranked as Heat Treatment Planning approved them. A furnace holds one batch at a time.
  */
 export function FurnacePage() {
-  const { state, toast } = useStore();
+  const { state, toast, openAction } = useStore();
   const fu = useFurnaces();
   const plan = usePlan();
   const [renaming, setRenaming] = useState<Furnace | 'new' | null>(null);
@@ -74,6 +79,7 @@ export function FurnacePage() {
   const [loading, setLoading] = useState<{ furnaceId?: number; jobNo?: string } | null>(null);
   const [timerFor, setTimerFor] = useState<{ load: FurnaceLoad; furnace: Furnace } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [finishing, setFinishing] = useState<FurnaceLoad | null>(null);
 
   const act = async (fn: () => Promise<void>, ok: string) => {
     setBusy(true);
@@ -90,9 +96,16 @@ export function FurnacePage() {
     }
   };
 
+  // the 2nd cycle is optional: a job whose 1st cycle holds all its pieces is not waiting, unless a 2nd was started and is not complete
+  // (one is added from Heat Treatment → Planning → "Add 2nd cycle")
+  const stillToLoad = (jobNo: string) => {
+    const second = leftToLoad(state, fu, jobNo, undefined, 2);
+    return leftToLoad(state, fu, jobNo).left > 0 || (second.loaded > 0 && second.left > 0);
+  };
+
   // batches whose pieces are waiting at Heat Treatment and that are not in a furnace yet — by priority (1 Urgent first), then due date
   const queue = state.heatTreatment
-    .filter((r) => r.status !== 'Completed' && !r.params.auto && !r.params.skipped && !fu.loadOfJob(r.jobNo))
+    .filter((r) => r.status !== 'Completed' && !r.params.auto && !r.params.skipped && !fu.loadOfJob(r.jobNo) && stillToLoad(r.jobNo))
     .map((r) => ({ r, job: getJob(state, r.jobNo), ap: plan.find(r.jobNo, 'heatTreatment') }))
     .map((x) => ({ ...x, level: x.ap ? clampPriority(x.ap.rank) : jobPriority(x.job) }))
     .sort((a, b) => a.level - b.level || (a.job.dueDate || '9').localeCompare(b.job.dueDate || '9'));
@@ -111,6 +124,17 @@ export function FurnacePage() {
     if (await act(() => saveFurnace(f?.id ?? null, name, f?.active ?? true), f ? 'Furnace updated' : 'Furnace added')) setRenaming(null);
   };
 
+  // Complete = the job's Heat Treatment is done now, without waiting for the timer; its furnaces are freed by the database
+  const completeHt = (jobNo: string) => openAction({ kind: 'stage', stage: 'heatTreatment', jobNo });
+  // what completing would leave undone: pieces not loaded, or another batch of the job still booked or running
+  const undone = (run: FurnaceLoad) => leftToLoad(state, fu, run.jobNo).left > 0 || fu.loadsOfJob(run.jobNo).some((l) => l.id !== run.id && !l.releasedAt && Date.parse(l.endsAt) > fu.now);
+
+  // the running cycle is over; a booked 2nd cycle starts at once
+  const release = (l: FurnaceLoad, done: string) =>
+    act(async () => {
+      if (await releaseAndStartNext(l, fu.loads, currentUserName())) toast({ kind: 'info', title: '2nd cycle started', message: `${l.jobNo} is now in its 2nd cycle.` });
+    }, done);
+
   const add = (
     <Write res="furnaces">
       <button className="btn btn-primary" onClick={() => openRename('new')}>
@@ -118,6 +142,10 @@ export function FurnacePage() {
       </button>
     </Write>
   );
+
+  // loading or correcting a batch takes the whole page
+  if (loading) return <AssignModal jobNo={loading.jobNo} furnaceId={loading.furnaceId} batches={waiting} fu={fu} onClose={() => setLoading(null)} onDone={async () => { setLoading(null); await fu.refresh(); }} />;
+  if (timerFor) return <AssignModal edit={timerFor.load} fu={fu} onClose={() => setTimerFor(null)} onDone={async () => { setTimerFor(null); await fu.refresh(); }} />;
 
   return (
     <>
@@ -163,13 +191,21 @@ export function FurnacePage() {
                 const pct = run && total > 0 ? (fu.now - Date.parse(run.startedAt)) / total : 0;
                 const left = run ? Math.max(0, Math.round((Date.parse(run.endsAt) - fu.now) / 60000)) : 0;
                 const tone = !f.active ? 'off' : run ? 'run' : 'free';
+                // batches booked in this furnace for later (a 2nd cycle, or a load entered ahead), the next one first
+                const booked = fu.loads.filter((l) => l.furnaceId === f.id && !l.releasedAt && Date.parse(l.startedAt) > fu.now).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+                // the time alone when it is today, else with its date
+                const whenText = (at: string) => (midnight(Date.parse(at)) === midnight(fu.now) ? fmtTime(at) : fmtDateTimeShort(at));
+                const cycleOf = (l: FurnaceLoad) => (l.setup === 2 ? '2nd cycle' : '1st cycle');
                 return (
                   <div key={f.id} className={`fcard fcard-${tone}`}>
                     <div className="fcard-head">
                       <div>
                         <div className="fcard-name">{f.name}</div>
-                        <span className={`chip ${tone === 'run' ? 'chip-run' : tone === 'free' ? 'chip-up' : 'chip-subtle'}`}>{tone === 'run' ? 'Running' : tone === 'free' ? 'Free' : 'Switched off'}</span>
-                        {run?.shift && <span className="chip chip-subtle" style={{ marginLeft: 6 }}>{run.shift} shift</span>}
+                        <div className="fcard-chips">
+                          <span className={`chip ${tone === 'run' ? 'chip-run' : tone === 'free' ? 'chip-up' : 'chip-subtle'}`}>{tone === 'run' ? 'Running' : tone === 'free' ? 'Free' : 'Switched off'}</span>
+                          {booked.length > 0 && <span className="chip chip-reserved">Reserved {whenText(booked[0].startedAt)} to {whenText(booked[0].endsAt)}</span>}
+                          {run?.shift && <span className="chip chip-subtle">{run.shift} shift</span>}
+                        </div>
                       </div>
                       <Write res="furnaces">
                         <div className="icon-actions">
@@ -202,7 +238,7 @@ export function FurnacePage() {
                             <div className="sub">
                               {getProduct(state, job.productId).name}
                               {rec ? ` · ${fmtNum(rec.input)} PCS` : ''}
-                              {run.setup === 2 ? ' · 2nd cycle' : ''}
+                              {` · ${cycleOf(run)}`}
                               {run.cycleNo ? ` · cycle ${run.cycleNo}` : ''}
                             </div>
                             <div className="fcard-times">
@@ -219,16 +255,36 @@ export function FurnacePage() {
                       </div>
                     </div>
 
-                    <DayStrip load={run} now={fu.now} />
+                    <DayStrip load={run} booked={booked} now={fu.now} />
 
-                    <Write res="furnaces">
-                      <div className="fcard-actions">
+                    {booked.length > 0 && (
+                      <div className="freserved">
+                        {run && <div><i className="fkey fkey-run" />{cycleOf(run)} · {run.jobNo} until <SkyTime at={run.endsAt} /></div>}
+                        {booked.slice(0, 3).map((l) => (
+                          <div key={l.id}>
+                            <i className="fkey fkey-reserved" />
+                            <b>Reserved</b> · {l.jobNo} · {cycleOf(l)} · <SkyTime at={l.startedAt} date /> → <SkyTime at={l.endsAt} date />
+                          </div>
+                        ))}
+                        {booked.length > 3 && <div>+ {booked.length - 3} more booked</div>}
+                      </div>
+                    )}
+
+                    <div className="fcard-actions">
+                      {run && rec && (
+                        <Write res="heat_treatment">
+                          <button className="btn btn-primary" disabled={busy} title="Complete this cycle, or the whole Heat Treatment" onClick={() => (run.setup === 1 || undone(run) ? setFinishing(run) : completeHt(run.jobNo))}>
+                            <CheckCircle2 size={14} /> Complete
+                          </button>
+                        </Write>
+                      )}
+                      <Write res="furnaces">
                         {run ? (
                           <>
                             <button className="btn btn-subtle" disabled={busy} onClick={() => setTimerFor({ load: run, furnace: f })}>
                               <Timer size={14} /> Correct times
                             </button>
-                            <button className="btn btn-subtle" disabled={busy} onClick={() => void act(() => releaseFurnaceLoad(run.id), 'Furnace released')}>
+                            <button className="btn btn-subtle" disabled={busy} onClick={() => void release(run, 'Furnace released')}>
                               Release
                             </button>
                           </>
@@ -239,8 +295,8 @@ export function FurnacePage() {
                             </button>
                           )
                         )}
-                      </div>
-                    </Write>
+                      </Write>
+                    </div>
                   </div>
                 );
               })}
@@ -261,24 +317,25 @@ export function FurnacePage() {
                     <li key={x.r.jobNo}>
                       <span className="fq-rank">{i + 1}</span>
                       <div className="fq-main">
-                        <div>
-                          <JobLink jobNo={x.r.jobNo} /> <span className="sub">· {fmtNum(x.r.input)} PCS</span>
+                        <div className="fq-top">
+                          <JobLink jobNo={x.r.jobNo} />
+                          <b className="num nowrap">{fmtNum(x.r.input)} PCS</b>
                         </div>
-                        <div className="sub">
-                          {getProduct(state, x.job.productId).name}
-                          {x.job.dueDate ? ` · due ${x.job.dueDate.slice(8, 10)}-${x.job.dueDate.slice(5, 7)}` : ''}
-                        </div>
-                        <div>
-                          <span className={priorityChip(x.level)}>{priorityName(x.level)}</span>{' '}
-                          {x.ap ? <span className="chip chip-up">Approved</span> : plan.enforce ? <span className="chip chip-wait">Needs approval</span> : null}
-                          {!fu.free.length && <span className="chip chip-wait" style={{ marginLeft: 6 }}>On hold</span>}
+                        <div>{getProduct(state, x.job.productId).name}</div>
+                        <div className="fq-foot">
+                          <div className="fq-tags">
+                            <span className={priorityChip(x.level)}>{priorityName(x.level)}</span>
+                            {x.ap ? <span className="chip chip-up">Approved</span> : plan.enforce ? <span className="chip chip-wait">Needs approval</span> : null}
+                            {!fu.free.length && <span className="chip chip-wait">On hold</span>}
+                            {x.job.dueDate && <span className="sub nowrap">Due {x.job.dueDate.slice(8, 10)}-{x.job.dueDate.slice(5, 7)}</span>}
+                          </div>
+                          <Write res="furnaces">
+                            <button className="btn btn-subtle btn-sm" disabled={busy || fu.free.length === 0} title={fu.free.length ? undefined : 'No furnace is free'} onClick={() => setLoading({ jobNo: x.r.jobNo })}>
+                              Load
+                            </button>
+                          </Write>
                         </div>
                       </div>
-                      <Write res="furnaces">
-                        <button className="btn btn-subtle" disabled={busy || fu.free.length === 0} title={fu.free.length ? undefined : 'No furnace is free'} onClick={() => setLoading({ jobNo: x.r.jobNo })}>
-                          Load
-                        </button>
-                      </Write>
                     </li>
                   ))}
                 </ol>
@@ -288,8 +345,37 @@ export function FurnacePage() {
         </>
       )}
 
-      {loading && <AssignModal jobNo={loading.jobNo} furnaceId={loading.furnaceId} batches={waiting} fu={fu} onClose={() => setLoading(null)} onDone={async () => { setLoading(null); await fu.refresh(); }} />}
-      {timerFor && <AssignModal edit={timerFor.load} fu={fu} onClose={() => setTimerFor(null)} onDone={async () => { setTimerFor(null); await fu.refresh(); }} />}
+      {finishing && (
+        <Modal
+          dialog
+          open
+          onClose={() => setFinishing(null)}
+          title={`Complete — ${finishing.jobNo}`}
+          footer={
+            <>
+              <button className="btn" onClick={() => setFinishing(null)}>
+                Cancel
+              </button>
+              {finishing.setup === 1 && (
+                <Write res="furnaces">
+                  <button className="btn" disabled={busy} onClick={() => { const l = finishing; setFinishing(null); void release(l, '1st cycle completed'); }}>
+                    1st cycle only
+                  </button>
+                </Write>
+              )}
+              <button className="btn btn-primary" disabled={busy} onClick={() => { const l = finishing; setFinishing(null); completeHt(l.jobNo); }}>
+                Whole Heat Treatment
+              </button>
+            </>
+          }
+        >
+          {finishing.setup === 1 && (
+            <p><b>1st cycle only:</b> this furnace is freed and the job stays at Heat Treatment. A booked 2nd cycle starts now.</p>
+          )}
+          <p><b>Whole Heat Treatment:</b> the job moves to the next process and all its furnaces are freed, including a booked 2nd cycle.</p>
+          {leftToLoad(state, fu, finishing.jobNo).left > 0 && <div className="callout warn">{fmtNum(leftToLoad(state, fu, finishing.jobNo).left)} pieces of this job are not loaded yet.</div>}
+        </Modal>
+      )}
       {renaming && (
         <Modal
           dialog

@@ -15,10 +15,11 @@ const inr = (v: number, d = 0) => '₹ ' + v.toLocaleString('en-IN', { maximumFr
 /**
  * Dashboard card: every grade of NALCO's latest price circular in one list — grade, what it is, the basic ex-works price per tonne, and how it
  * moved from the price before. The title says which date the prices are effective from and turns amber when the circular is old, so an old price
- * is never shown as current. Click the card for the full table and, for the Director / Plant Head, to enter a new circular.
+ * is never shown as current. Click the card for the full table and, for roles with Write access (Settings → Access Control), to enter a new circular.
  */
 export function MetalPriceCard() {
   const p = useMetalPrices();
+  const { canWrite } = useAccess();
   const [open, setOpen] = useState(false);
   const [hist, setHist] = useState(false);
   const age = p.date ? daysOld(p.date) : null;
@@ -44,7 +45,7 @@ export function MetalPriceCard() {
             </button>
           )}
           <button className="btn btn-sm btn-subtle" onClick={() => setOpen(true)}>
-            {p.grades.length ? 'All / update' : 'Enter prices'}
+            {!canWrite('metal_prices') ? 'All prices' : p.grades.length ? 'All / update' : 'Enter prices'}
           </button>
         </div>
         {p.grades.length > 0 && (
@@ -147,7 +148,8 @@ function HistoryModal({ items, onClose }: { items: MetalPrice[]; onClose: () => 
 
 // ------------------------------------------------------------------------------------------------ table + entry
 function PriceModal({ items, error, onClose, onChanged }: { items: MetalPrice[]; error: string; onClose: () => void; onChanged: () => Promise<void> }) {
-  const { canManageAccess } = useAccess();
+  const { canWrite } = useAccess();
+  const canEdit = canWrite('metal_prices');
   const { toast } = useStore();
   const [paste, setPaste] = useState('');
   const [date, setDate] = useState(todayISO());
@@ -203,7 +205,7 @@ function PriceModal({ items, error, onClose, onChanged }: { items: MetalPrice[];
     <Modal open dialog size="lg" icon={TrendingUp} title="NALCO aluminium prices" subtitle="Basic price ex-works, ₹ per MT — as in NALCO's price circular." onClose={onClose} footer={<button className="btn" onClick={onClose}>Close</button>}>
       {error && <div className="callout warn" style={{ marginBottom: 12 }}>{error}</div>}
 
-      {canManageAccess && !error && (
+      {canEdit && !error && (
         <div style={{ marginBottom: 18 }}>
           <div className="section-label">Enter a new circular</div>
           <div className="np-upload">
@@ -263,7 +265,7 @@ function PriceModal({ items, error, onClose, onChanged }: { items: MetalPrice[];
         <>
           <table className="tbl compact">
             <thead>
-              <tr><th>Grade</th><th>Description</th><th className="r">₹ per MT</th><th className="r">₹ per kg</th><th className="r">Change</th><th>Entered by</th>{canManageAccess && <th />}</tr>
+              <tr><th>Grade</th><th>Description</th><th className="r">₹ per MT</th><th className="r">₹ per kg</th><th className="r">Change</th><th>Entered by</th>{canEdit && <th />}</tr>
             </thead>
             <tbody>
               {pg.rows.map((x) => {
@@ -277,7 +279,7 @@ function PriceModal({ items, error, onClose, onChanged }: { items: MetalPrice[];
                     <td className="r">{(x.pricePerMt / 1000).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td className="r">{diff === null ? <span className="muted">—</span> : diff === 0 ? <span className="muted">no change</span> : <span className={diff > 0 ? 'loss' : 'good'}>{diff > 0 ? '▲' : '▼'} {Math.abs(diff).toLocaleString('en-IN')}</span>}</td>
                     <td>{x.createdBy || '—'}<div className="sub">{x.source}</div></td>
-                    {canManageAccess && <td className="r"><button className="icon-btn danger" title="Delete this price" aria-label={`Delete ${x.grade}`} onClick={() => setDel(x)}><Trash2 size={15} /></button></td>}
+                    {canEdit && <td className="r"><button className="icon-btn danger" title="Delete this price" aria-label={`Delete ${x.grade}`} onClick={() => setDel(x)}><Trash2 size={15} /></button></td>}
                   </tr>
                 );
               })}

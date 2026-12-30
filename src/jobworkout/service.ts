@@ -53,7 +53,12 @@ export interface OutItem {
 export interface OutPack {
   packNo: number;
   packType: string;
+  /** NET weight = gross − crate/bag (unchanged meaning); typed directly when the gross is not known */
   weightKg?: number;
+  /** migration 143: the pack as weighed, with its bag/crate — when given, weightKg (net) is worked out by the database */
+  grossWeight?: number;
+  /** the empty bag/crate's own weight, weighed on its own; 0 when not used */
+  tareWeight?: number;
 }
 export type OutInput = Omit<JobWorkOut, 'id' | 'status' | 'receivedOn' | 'receivedQty' | 'createdBy' | 'cratesReturned' | 'boxesReturned' | 'partyReturnChallan' | 'item' | 'qty' | 'uom' | 'jobNo' | 'items' | 'packs'> & {
   items: { item: string; qty: number; uom: string; packNo?: number; weightKg?: number }[];
@@ -115,7 +120,7 @@ export async function fetchJobWorkOut(): Promise<JobWorkOut[]> {
     cratesReturned: n0(r.crates_returned),
     boxesReturned: n0(r.boxes_returned),
     partyReturnChallan: (r.party_return_challan as string) ?? '',
-    packs: Array.isArray(r.packs) ? (r.packs as Record<string, unknown>[]).map((k) => ({ packNo: n0(k.pack_no), packType: String(k.pack_type ?? 'Bag'), weightKg: k.weight_kg == null ? undefined : Number(k.weight_kg) })) : [],
+    packs: Array.isArray(r.packs) ? (r.packs as Record<string, unknown>[]).map((k) => ({ packNo: n0(k.pack_no), packType: String(k.pack_type ?? 'Bag'), weightKg: k.weight_kg == null ? undefined : Number(k.weight_kg), grossWeight: k.gross_weight == null ? undefined : Number(k.gross_weight), tareWeight: n0(k.tare_weight) })) : [],
   }));
 }
 
@@ -127,7 +132,7 @@ export async function saveJobWorkOut(id: number | null, i: OutInput, user: strin
       // the first item is sent the old way too, so a database without migration 102 still saves the entry (its first item)
       item: i.items[0]?.item ?? '', qty: i.items[0]?.qty ?? null, uom: i.items[0]?.uom ?? 'PCS',
       items: i.items.map((x) => ({ item: x.item, qty: x.qty, uom: x.uom, pack_no: x.packNo ?? null, weight_kg: x.weightKg ?? null })),
-      packs: i.packs.map((k) => ({ pack_no: k.packNo, pack_type: k.packType, weight_kg: k.weightKg ?? null })),
+      packs: i.packs.map((k) => ({ pack_no: k.packNo, pack_type: k.packType, weight_kg: k.weightKg ?? null, gross_weight: k.grossWeight ?? null, tare_weight: k.tareWeight ?? null })),
       crates_sent: i.cratesSent, boxes_sent: i.boxesSent,
       challan_no: i.challanNo, due_date: i.dueDate || null, remind_days: i.remindDays, charges: i.charges ?? null, remarks: i.remarks,
     },

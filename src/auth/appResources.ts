@@ -50,6 +50,15 @@ const BASE_RESOURCES: AppResourceDefinition[] = [
     writable: false,
   },
   {
+    // a card on the Dashboard, not a page: Hidden = no card, Read = see the prices, Write = enter / delete them
+    key: 'metal_prices',
+    route: 'dashboard#nalco',
+    label: 'NALCO Aluminium Prices',
+    section: 'Main Menu',
+    sort: 10,
+    writable: true,
+  },
+  {
     key: 'work_hub',
     route: 'work-hub',
     label: 'Work Hub',

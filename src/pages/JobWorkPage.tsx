@@ -96,13 +96,13 @@ export function JobWorkPage() {
                   <thead>
                     <tr>
                       <th>Job No.</th>
+                      <th>Came for</th>
                       <Conf g="party_names">
                         <th>Customer</th>
                       </Conf>
                       <th>Challan</th>
                       <th>Item</th>
                       <th className="r">Received</th>
-                      <th>Work</th>
                       <th>Material</th>
                       <th>Now at</th>
                       <Conf g="sales_rates">
@@ -120,6 +120,10 @@ export function JobWorkPage() {
                         <tr key={w.jobNo}>
                           <td className="nowrap">
                             <JobLink jobNo={w.jobNo} />
+                          </td>
+                          <td className="jw-work">
+                            <span className="chip chip-up">{processText(w)}</span>
+                            {!w.qcRequired && <div className="sub">No QC</div>}
                           </td>
                           <Conf g="party_names">
                             <td className="strong jw-cust">{job?.customer || '—'}</td>
@@ -159,10 +163,6 @@ export function JobWorkPage() {
                                 Scrap {w.scrapWeight} KG · {w.scrapBags?.length ?? 0} bag{w.scrapBags?.length === 1 ? '' : 's'}
                               </div>
                             )}
-                          </td>
-                          <td className="jw-work">
-                            <div>{processText(w)}</div>
-                            {!w.qcRequired && <div className="sub">No QC</div>}
                           </td>
                           <td>{w.materialSource === 'own' ? 'Ours' : "Customer's"}</td>
                           <td className="nowrap">{job ? STAGE_LABEL[job.currentStage] : '—'}</td>
@@ -235,8 +235,16 @@ function JobWorkEdit({ w, onClose }: { w: JobWork; onClose: () => void }) {
   const [pRates, setPRates] = useState<Record<string, string>>(Object.fromEntries(Object.entries(w.processRates ?? {}).map(([k, v]) => [k, String(v)])));
   const [scrap, setScrap] = useState<ScrapRow[]>(() => scrapRowsOf(w.scrapBags));
   const scrapChk = scrapCheck(scrap);
+  // heat treatment only: the item and the bags can be corrected too (migration 139)
+  const htOnly = job?.productId === HT_JOB_WORK_PRODUCT;
+  const [item, setItem] = useState(w.itemName ?? '');
+  const [bagCount, setBagCount] = useState(String(w.bags ?? w.receivedQty ?? ''));
+  const [htSource, setHtSource] = useState<'customer' | 'own'>(w.materialSource);
+  const [htQc, setHtQc] = useState(w.qcRequired);
+  const htChanged = htOnly && (item.trim() !== (w.itemName ?? '') || Number(bagCount) !== (w.bags ?? w.receivedQty) || htSource !== w.materialSource || htQc !== w.qcRequired);
+  const htOk = !htChanged || (item.trim() !== '' && Number.isInteger(Number(bagCount)) && Number(bagCount) >= 1);
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
-  const valid = (!can('party_names') || f.customer.trim() !== '') && scrapChk.ok;
+  const valid = (!can('party_names') || f.customer.trim() !== '') && scrapChk.ok && htOk;
 
   const submit = async () => {
     const processRates: Record<string, number> = {};
@@ -257,6 +265,7 @@ function JobWorkEdit({ w, onClose }: { w: JobWork; onClose: () => void }) {
     const ok = await run(
       async (ts) => {
         await api.editJobWork(w.jobNo, input, ts);
+        if (htChanged) await api.editHtJobWork(w.jobNo, item, Number(bagCount), htSource, htQc);
         if (scrapChanged) await api.saveJobWorkScrap(w.jobNo, bags, ts);
       },
       { title: 'Job work updated', message: scrapChanged && bags.length ? `${w.jobNo} · scrap ${scrapChk.total.toFixed(3)} KG in ${bags.length} bag${bags.length === 1 ? '' : 's'}` : w.jobNo },
@@ -286,7 +295,9 @@ function JobWorkEdit({ w, onClose }: { w: JobWork; onClose: () => void }) {
       <div className="callout info" style={{ marginBottom: 16 }}>
         <Pencil size={16} />
         <div>
-          Quantity ({receivedPcsText(w)}), processes and material source stay as received because they drive stock. To change those, delete the batch (before work starts) and receive it again.
+          {htOnly
+            ? 'Heat Treatment only: everything here — including the item, bags, material source and QC — can be corrected until Heat Treatment is completed.'
+            : `Quantity (${receivedPcsText(w)}), processes and material source stay as received because they drive stock. To change those, delete the batch (before work starts) and receive it again.`}
         </div>
       </div>
       <div className="form-grid three">
@@ -299,6 +310,26 @@ function JobWorkEdit({ w, onClose }: { w: JobWork; onClose: () => void }) {
         <Field label="Challan Date">
           <input className="input" type="date" max={todayISO()} value={f.challanDate} onChange={(e) => set('challanDate', e.target.value)} />
         </Field>
+        {htOnly && (
+          <>
+            <Field label="Item name" required>
+              <input className="input" value={item} onChange={(e) => setItem(e.target.value)} />
+            </Field>
+            <Field label="Bags" required error={htOk ? null : 'Enter the item and a whole number of bags'}>
+              <NumInput value={bagCount} onChange={setBagCount} />
+            </Field>
+            <Field label="Material">
+              <select value={htSource} onChange={(e) => setHtSource(e.target.value as 'customer' | 'own')}>
+                <option value="customer">Customer's material</option>
+                <option value="own">Our material</option>
+              </select>
+            </Field>
+            <label className="check-row" style={{ gridColumn: '1 / -1', alignItems: 'center', cursor: 'pointer' }}>
+              <button type="button" role="switch" aria-checked={htQc} className={`tg ${htQc ? 'on' : ''}`} onClick={() => setHtQc((v) => !v)} />
+              QC required
+            </label>
+          </>
+        )}
         <Field label="Weight Received">
           <NumInput value={f.weight} onChange={(v) => set('weight', v)} suffix="KG" step="any" />
         </Field>

@@ -177,9 +177,19 @@ export function Layout({ route, children }: { route: string; children: ReactNode
   const [mobileOpen, setMobileOpen] = useState(false);
   useResponsiveTables();
   const [mini, setMini] = useState(() => readLS('forgeflow.sidebar') === 'mini');
-  // Every menu group (and sub-group) starts CLOSED — on login and on every page refresh — and opens only when its heading is clicked.
-  // Kept in memory only (not saved), so a refresh always comes back with everything collapsed.
+  // Menu groups (and sub-groups) start closed, except the ones leading to the page being shown; others open when their heading is clicked.
+  // Kept in memory only (not saved).
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    for (const sec of [...SECTIONS, SETTINGS_SECTION]) {
+      const hit = sec.items.find((n) => n.route === route || n.children?.some((c) => c.route === route));
+      if (!hit) continue;
+      setOpenGroups((o) => ({ ...o, [sec.id]: true, ...(hit.children ? { [`sub:${hit.route}`]: true } : {}) }));
+      // bring the highlighted line into sight once its group has opened
+      const t = window.setTimeout(() => document.querySelector('.sidebar .nav-item.active')?.scrollIntoView({ block: 'nearest' }), 80);
+      return () => window.clearTimeout(t);
+    }
+  }, [route]);
   const [theme, setTheme] = useState(() => document.documentElement.getAttribute('data-theme') ?? 'light');
 
   useEffect(() => {
@@ -298,10 +308,12 @@ export function Layout({ route, children }: { route: string; children: ReactNode
             ...(canManageAccess || SETTINGS_SECTION.items.some((n) => n.route !== 'settings' && canRead(ROUTE_RESOURCE[n.route])) ? [{ ...SETTINGS_SECTION, items: SETTINGS_SECTION.items.filter((n) => (n.route === 'settings' ? canManageAccess : canRead(ROUTE_RESOURCE[n.route]))) }] : []),
           ].map((sec) => {
             const isClosed = !mini && !openGroups[sec.id];
+            // the heading of the page being shown stays marked, also when its group is closed
+            const here = sec.items.some((n) => n.route === route || n.children?.some((c) => c.route === route));
             return (
               <div className="nav-sec" key={sec.id}>
                 <button
-                  className={`nav-head ${isClosed ? 'closed' : ''}`}
+                  className={`nav-head ${isClosed ? 'closed' : ''} ${here ? 'current' : ''}`}
                   onClick={() => setOpenGroups((o) => ({ ...o, [sec.id]: !o[sec.id] }))}
                   title={sec.title}
                   aria-expanded={!isClosed}
@@ -321,7 +333,7 @@ export function Layout({ route, children }: { route: string; children: ReactNode
                       return (
                         <div className="nav-sub" key={n.route}>
                           <button
-                            className={`nav-item nav-sub-head ${subClosed ? 'closed' : ''}`}
+                            className={`nav-item nav-sub-head ${subClosed ? 'closed' : ''} ${n.children.some((c) => c.route === route) ? 'current' : ''}`}
                             title={n.label}
                             aria-expanded={!subClosed}
                             onClick={() => setOpenGroups((o) => ({ ...o, [subKey]: !o[subKey] }))}

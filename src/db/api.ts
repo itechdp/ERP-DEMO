@@ -517,6 +517,9 @@ export const editJobWork = (jobNo: string, i: { customer: string; challanNo: str
     },
     p_ts: ts,
   });
+/** Heat-treatment-only job work: correct the item name and the bags, which are the job card's quantity (migration 139). */
+export const editHtJobWork = (jobNo: string, item: string, bags: number, materialSource: 'customer' | 'own', qcRequired: boolean) =>
+  call<null>('edit_ht_job_work', { p_job_no: jobNo, p_item: item.trim(), p_bags: bags, p_material_source: materialSource, p_qc_required: qcRequired });
 /** Raw lot adjustment: a stock-count difference, scrap, or a return to the supplier (supabase/migrations/61). */
 export type RawAdjustKind = 'count_up' | 'count_down' | 'scrap' | 'supplier_return';
 export const adjustRawStock = (lotId: string, kind: RawAdjustKind, qty: number, reason: string) => call<null>('adjust_raw_stock', { p_lot_id: lotId, p_kind: kind, p_qty: qty, p_reason: reason });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Flame, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import { Write, canSee, searchable } from '../auth/access';
 import { Confirm, Empty, JobLink, PageHeader, Search } from '../components/ui';
@@ -32,6 +32,53 @@ const skipsHT = (s: ReturnType<typeof useStore>['state'], jobNo: string, product
  *  · Ready        — the pieces are already at Heat Treatment (the earlier process is finished)
  *  · Not in stock — the job is still at an earlier process; it can be planned once its pieces arrive
  */
+/** "30 Dec, 12:15 pm → 08:15 pm"; the date is written again only when the batch ends on another day */
+function BatchTimes({ l }: { l: FurnaceLoad }) {
+  const sameDay = new Date(l.startedAt).toDateString() === new Date(l.endsAt).toDateString();
+  return (
+    <span className="nowrap">
+      <SkyTime at={l.startedAt} date /> → <SkyTime at={l.endsAt} date={!sameDay} />
+    </span>
+  );
+}
+
+const SHOWN = 6;
+/** the batches of a job as aligned lines: the 1st cycle, then the 2nd, each with its furnace, times, pieces and where it stands */
+function BatchList({ loads, furnaces, now, onEdit, onDelete }: { loads: FurnaceLoad[]; furnaces: { id: number; name: string }[]; now: number; onEdit: (l: FurnaceLoad) => void; onDelete: (l: FurnaceLoad) => void }) {
+  // the latest ones when there are many, in the order they run
+  const shown = [...loads]
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+    .slice(0, SHOWN)
+    .sort((a, b) => a.setup - b.setup || a.startedAt.localeCompare(b.startedAt));
+  return (
+    <div className="batch-list">
+      {shown.map((l, i) => {
+        const state = l.releasedAt || Date.parse(l.endsAt) <= now ? 'Done' : Date.parse(l.startedAt) <= now ? 'Running' : 'Booked';
+        return (
+          <Fragment key={l.id}>
+            {(i === 0 || shown[i - 1].setup !== l.setup) && <div className="batch-head">{l.setup === 2 ? '2nd cycle' : '1st cycle'}</div>}
+            <b className="nowrap">{furnaces.find((f) => f.id === l.furnaceId)?.name ?? 'Furnace'}</b>
+            <BatchTimes l={l} />
+            <span className="num nowrap">{[l.qty != null ? `${fmtNum(l.qty)} pcs` : '', l.weightKg != null ? `${fmtNum(l.weightKg)} KG` : ''].filter(Boolean).join(' · ') || '—'}</span>
+            <span className={`chip ${state === 'Running' ? 'chip-run' : state === 'Booked' ? 'chip-wait' : 'chip-subtle'}`}>{state}</span>
+            <span className="nowrap">
+              <Write res="furnaces">
+                <button className="icon-btn" title="Correct this batch" aria-label="Correct this batch" onClick={() => onEdit(l)}>
+                  <Pencil size={13} />
+                </button>
+                <button className="icon-btn danger" title="Delete this batch" aria-label="Delete this batch" onClick={() => onDelete(l)}>
+                  <Trash2 size={13} />
+                </button>
+              </Write>
+            </span>
+          </Fragment>
+        );
+      })}
+      {loads.length > SHOWN && <div className="batch-head">+ {loads.length - SHOWN} older — see Reports</div>}
+    </div>
+  );
+}
+
 export function PlanningPage() {
   const { state, openAction, run } = useStore();
   const fu = useFurnaces();
@@ -61,6 +108,9 @@ export function PlanningPage() {
   const waiting = rows.filter((x) => x.r).length;
   const toneChip = { good: 'chip chip-up', warn: 'chip chip-wait', bad: 'chip chip-hot' } as const;
 
+  // loading or correcting a batch takes the whole page
+  if (loading) return <AssignModal jobNo={loading.jobNo} edit={loading.load} fu={fu} onClose={() => setLoading(null)} onDone={async () => { setLoading(null); await fu.refresh(); }} />;
+
   return (
     <>
       <PageHeader
@@ -76,7 +126,7 @@ export function PlanningPage() {
                 form: FORM_FORMATS.report,
                 rows: shown.map((x) => {
                   const b = leftToLoad(state, fu, x.jobNo);
-                  return { job: x.jobNo, product: getProduct(state, x.job.productId).name, customer: canSee('party_names') ? x.job.customer : '', qty: x.qty, loaded: b.loaded, left: x.r ? b.left : '', left2: x.r ? leftToLoad(state, fu, x.jobNo, undefined, 2).left : '', priority: priorityName(jobPriority(x.job)), due: x.job.dueDate, stock: x.stock.label };
+                  return { job: x.jobNo, product: getProduct(state, x.job.productId).name, customer: canSee('party_names') ? x.job.customer : '', qty: x.qty, loaded: b.loaded, left: x.r ? b.left : '', left2: x.r && leftToLoad(state, fu, x.jobNo, undefined, 2).loaded > 0 ? leftToLoad(state, fu, x.jobNo, undefined, 2).left : '', priority: priorityName(jobPriority(x.job)), due: x.job.dueDate, stock: x.stock.label };
                 }),
                 cols: [{ label: 'Job No.', key: 'job' }, { label: 'Product', key: 'product', width: 26 }, { label: 'Customer', key: 'customer', width: 24 }, { label: 'Qty (nags)', key: 'qty', kind: 'num' }, { label: 'In batches', key: 'loaded', kind: 'num' }, { label: 'Left to load', key: 'left', kind: 'num' }, { label: '2nd cycle left', key: 'left2', kind: 'num' }, { label: 'Priority', key: 'priority' }, { label: 'Due', key: 'due', kind: 'date' }, { label: 'Stock', key: 'stock' }],
               })}
@@ -86,7 +136,7 @@ export function PlanningPage() {
       />
       <div className="card" style={{ marginBottom: 16 }}>
         <div style={{ padding: '14px 18px' }} className="text-sm">
-          Pieces that finish Trimming wait here — nothing needs approving. Press <b>Load furnace</b> to put some or all of a job's pieces into a furnace (furnace, pieces, weight and the start and end time, which you can type for a run that already happened). The end time fills itself from the start time and the cycle hours, and the 2nd cycle is booked along with the 1st. A big order can go in several batches. {waiting} job{waiting === 1 ? '' : 's'} waiting now.
+          Pieces that finish Trimming wait here — nothing needs approving. Press <b>Load furnace</b> to put some or all of a job's pieces into a furnace (furnace, pieces, weight and the start and end time, which you can type for a run that already happened). The end time fills itself from the start time and the cycle hours, and if the pieces need a 2nd cycle, switch on <b>Needs a 2nd cycle</b> to book it along with the 1st. A big order can go in several batches. {waiting} job{waiting === 1 ? '' : 's'} waiting now.
         </div>
       </div>
 
@@ -131,7 +181,7 @@ export function PlanningPage() {
                           <>
                             {fmtNum(b.loaded)}
                             <div className="sub">{b.left ? `${fmtNum(b.left)} left` : 'all loaded'}</div>
-                            {b.loaded > 0 && <div className="sub">{b2.left ? `2nd cycle: ${fmtNum(b2.left)} left` : '2nd cycle done'}</div>}
+                            {b2.loaded > 0 && <div className="sub">{b2.left ? `2nd cycle: ${fmtNum(b2.left)} left` : '2nd cycle booked'}</div>}
                           </>
                         ) : (
                           <span className="muted">—</span>
@@ -149,29 +199,13 @@ export function PlanningPage() {
                         {loads.length === 0 ? (
                           <span className="muted">{x.r ? 'None yet' : '—'}</span>
                         ) : (
-                          <div className="batch-list">
-                            {loads.slice(0, 4).map((l) => {
-                              const f = fu.furnaces.find((y) => y.id === l.furnaceId);
-                              const running = !l.releasedAt && Date.parse(l.endsAt) > fu.now && Date.parse(l.startedAt) <= fu.now;
-                              return (
-                                <div className="batch-row" key={l.id}>
-                                  <span className={running ? 'chip chip-run' : 'chip'}>{f?.name ?? 'Furnace'}</span>
-                                  <span className="sub">
-                                    {l.setup === 2 ? '2nd' : '1st'} · {l.qty != null ? `${fmtNum(l.qty)} pcs` : ''}{l.weightKg != null ? ` · ${fmtNum(l.weightKg)} KG` : ''} · <SkyTime at={l.startedAt} date /> → <SkyTime at={l.endsAt} date />
-                                  </span>
-                                  <Write res="furnaces">
-                                    <button className="icon-btn" title="Correct this batch" aria-label="Correct this batch" onClick={() => setLoading({ jobNo: x.jobNo, load: l })}>
-                                      <Pencil size={13} />
-                                    </button>
-                                    <button className="icon-btn danger" title="Delete this batch" aria-label="Delete this batch" onClick={() => setDeleting(l)}>
-                                      <Trash2 size={13} />
-                                    </button>
-                                  </Write>
-                                </div>
-                              );
-                            })}
-                            {loads.length > 4 && <div className="sub">+ {loads.length - 4} more — see Reports</div>}
-                          </div>
+                          <BatchList
+                            loads={loads}
+                            furnaces={fu.furnaces}
+                            now={fu.now}
+                            onEdit={(l) => setLoading({ jobNo: x.jobNo, load: l })}
+                            onDelete={setDeleting}
+                          />
                         )}
                       </td>
                       <td className="r nowrap">
@@ -180,7 +214,7 @@ export function PlanningPage() {
                             <Write res="furnaces">
                               {fu.hasFurnaces && (b.left > 0 || b2.left > 0) && (
                                 <button className="btn btn-subtle btn-sm" onClick={() => setLoading({ jobNo: x.jobNo })}>
-                                  <Plus size={14} /> {b.left > 0 ? 'Load furnace' : '2nd cycle'}
+                                  <Plus size={14} /> {b.left > 0 ? 'Load furnace' : 'Add 2nd cycle'}
                                 </button>
                               )}
                             </Write>
@@ -199,7 +233,6 @@ export function PlanningPage() {
           </div>
         )}
       </div>
-      {loading && <AssignModal jobNo={loading.jobNo} edit={loading.load} fu={fu} onClose={() => setLoading(null)} onDone={async () => { setLoading(null); await fu.refresh(); }} />}
       <Confirm
         open={!!deleting}
         title="Delete batch"
