@@ -2084,7 +2084,6 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .content:has(> .htd) { padding: 14px 20px; }
 .htd { display: flex; flex-direction: column; gap: 14px; }
 .htd-head { display: flex; align-items: center; gap: 16px; }
-.htd-head-flame { color: #f97316; flex-shrink: 0; }
 .htd-head-text { flex: 1; min-width: 0; }
 .htd-head h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
 .htd-head p { margin: 2px 0 0; color: var(--text-2); font-size: 14px; }
@@ -2162,7 +2161,6 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .htd-bar i { display: block; height: 100%; background: var(--htd); }
 
 /* furnace cards: name on top, the furnace at the left, status and facts at the right */
-.htd-head .htd-head-flame { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 12px; background: var(--primary); color: #fff; }
 .htd-fhead { justify-content: center; text-align: center; }
 .htd-fhead b { font-size: 15px; font-weight: 800; }
 .htd-fmain { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; }

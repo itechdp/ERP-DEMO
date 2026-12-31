@@ -259,12 +259,12 @@ export function noteListDoc(kind: 'credit_note' | 'debit_note', vouchers: Vouche
     const sgst = round2((tax - igst) / 2);
     return {
       date: v.date, no: v.no, type: `${label} ${v.noteEffect || 'Without Stock'}`, party: party?.name ?? '', city: party?.city ?? '', state: party?.state ?? '', gstin: party?.gstinNo ?? '',
-      taxable: v.taxable || v.amount - v.tax, sgst, cgst: round2(tax - igst - sgst), igst, gross: v.amount, noteNo: v.docNo,
+      taxable: v.taxable || v.amount - v.tax, sgst, cgst: round2(tax - igst - sgst), igst, gross: v.amount,
     };
   });
   return {
     filename: title, title, form: ACC_FORMS.report, info: [[`FY :- ${fyLabel}`]], rows,
-    cols: [{ label: 'Voucher Date', key: 'date', kind: 'date' }, { label: 'Voucher No.', key: 'no', width: 18 }, { label: 'Voucher Type', key: 'type', width: 26 }, { label: 'Party Name', key: 'party', width: 28 }, { label: 'City Name', key: 'city', width: 16 }, { label: 'State', key: 'state', width: 16 }, { label: 'Party GSTIN', key: 'gstin', width: 19 }, { label: 'Taxable Value', key: 'taxable', kind: 'money', width: 15 }, { label: 'SGST Amount', key: 'sgst', kind: 'money' }, { label: 'CGST Amount', key: 'cgst', kind: 'money' }, { label: 'IGST Amount', key: 'igst', kind: 'money' }, { label: 'Gross Value', key: 'gross', kind: 'money' }, { label: `${label} No.`, key: 'noteNo', width: 18 }],
+    cols: [{ label: 'Voucher Date', key: 'date', kind: 'date' }, { label: 'Voucher No.', key: 'no', width: 18 }, { label: 'Voucher Type', key: 'type', width: 26 }, { label: 'Party Name', key: 'party', width: 28 }, { label: 'City Name', key: 'city', width: 16 }, { label: 'State', key: 'state', width: 16 }, { label: 'Party GSTIN', key: 'gstin', width: 19 }, { label: 'Taxable Value', key: 'taxable', kind: 'money', width: 15 }, { label: 'SGST Amount', key: 'sgst', kind: 'money' }, { label: 'CGST Amount', key: 'cgst', kind: 'money' }, { label: 'IGST Amount', key: 'igst', kind: 'money' }, { label: 'Gross Value', key: 'gross', kind: 'money' }],
     totals: ['taxable', 'sgst', 'cgst', 'igst', 'gross'],
   };
 }

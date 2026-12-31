@@ -584,6 +584,7 @@ export const ROUTE_RESOURCE: Record<string, string> = {
   ...Object.fromEntries(APP_RESOURCES.map((r) => [r.route, r.key])),
   // the Heat Treatment Dashboard only shows furnace data: whoever may open Furnace Management may open it
   'heat-treatment-dashboard': 'furnaces',
+  'heat-treatment-history': 'furnaces',
 };
 
 /** Resource Key → Route map */

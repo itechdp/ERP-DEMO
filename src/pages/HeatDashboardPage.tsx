@@ -142,7 +142,6 @@ export function HeatDashboardPage() {
   return (
     <div className="htd">
       <div className="htd-head">
-        <span className="htd-head-flame"><Flame size={30} fill="currentColor" /></span>
         <div className="htd-head-text">
           <h1>Heat Treatment Dashboard</h1>
           <p>Furnace Status, Production Plan &amp; Cycle Tracking</p>
@@ -212,8 +211,8 @@ export function HeatDashboardPage() {
               <DocMenu compact={false} label="Daily Report" title="Daily report" choices={[{ label: 'PDF', kind: 'pdf', build: (u) => listSpec(report(), u) }, { label: 'Excel', kind: 'excel', build: (u) => listSpec(report(), u) }]} />
             </span>
           )}
-          {canRead('heat_treatment_reports') && (
-            <button className="btn" onClick={() => go('heat-treatment-reports')}><FileText size={15} /> Batch History</button>
+          {canRead('furnaces') && (
+            <button className="btn" onClick={() => go('heat-treatment-history')}><FileText size={15} /> Batch History</button>
           )}
           {canRead('qc') && (
             <button className="btn" onClick={() => go('qc')}><Check size={15} /> QC Approval</button>
@@ -297,8 +296,8 @@ export function HeatDashboardPage() {
         <div className="card htd-panel">
           <div className="htd-panel-head">
             <h3><History size={19} /> Batch History</h3>
-            {canRead('heat_treatment_reports') && (
-              <button className="htd-viewall" onClick={() => go('heat-treatment-reports')}>View All <ArrowRight size={15} /></button>
+            {canRead('furnaces') && (
+              <button className="htd-viewall" onClick={() => go('heat-treatment-history')}>View All <ArrowRight size={15} /></button>
             )}
           </div>
           {recent.length === 0 ? (
