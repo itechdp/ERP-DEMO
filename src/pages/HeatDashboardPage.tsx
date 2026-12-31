@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, BarChart3, CalendarClock, CalendarDays, Check, CircleCheck, Clock, FileText, Flame, History, LoaderCircle, Wrench } from 'lucide-react';
+import { ArrowRight, BarChart3, CalendarClock, CalendarDays, Check, CircleCheck, Clock, FileText, Flame, History, LoaderCircle } from 'lucide-react';
 import { useAccess } from '../auth/access';
 import { Empty, JobLink, go } from '../components/ui';
 import { fmtDateTimeShort, fmtTime, useFurnaces, type FurnaceLoad } from '../furnaces/service';
@@ -31,22 +31,29 @@ const span = (l: FurnaceLoad, now: number) => {
   return `${f(l.startedAt)} – ${f(l.endsAt)}`;
 };
 
-/** a small box furnace, drawn in the card's colour */
-function FurnaceIcon() {
+/** the plant's box furnace: chimney, grey body with three knobs, the glowing door and two feet (dimmed when switched off) */
+function FurnaceIcon({ off }: { off: boolean }) {
   return (
-    <svg viewBox="0 0 48 52" width="44" height="48" aria-hidden>
-      <rect x="17" y="2" width="14" height="6" rx="2" fill="currentColor" />
-      <rect x="4" y="7" width="40" height="41" rx="7" fill="currentColor" opacity="0.25" stroke="currentColor" strokeWidth="2.5" />
-      <rect x="11" y="17" width="26" height="21" rx="4" fill="#fff" stroke="currentColor" strokeWidth="2.5" />
-      <path d="M24 21c4 4 6 6 6 9a6 6 0 0 1-12 0c0-3 3-4 3-7 2 1 3 2 3 4 1-2 1-4 0-6z" fill="#f97316" />
-      <rect x="9" y="48" width="7" height="3" fill="currentColor" />
-      <rect x="32" y="48" width="7" height="3" fill="currentColor" />
+    <svg className="htd-art" viewBox="0 0 92 110" fill="none" stroke="#46566b" strokeWidth="3" strokeLinejoin="round" aria-hidden style={off ? { filter: 'grayscale(1)', opacity: 0.55 } : undefined}>
+      <rect x="38" y="4" width="17" height="8" rx="2" fill="#aab4c0" />
+      <rect x="41" y="12" width="11" height="22" fill="#c3cbd5" />
+      <rect x="31" y="27" width="31" height="8" rx="2" fill="#aab4c0" />
+      <rect x="4" y="34" width="84" height="58" rx="7" fill="#c3cbd5" />
+      <rect x="19" y="40" width="62" height="46" rx="3" fill="#d5dbe3" />
+      <rect x="27" y="49" width="46" height="29" rx="2" fill="#f97316" />
+      <rect x="32" y="54" width="36" height="19" fill="#fbbf24" stroke="none" />
+      <circle cx="11.5" cy="49" r="2.6" fill="#7f1d1d" strokeWidth="1.6" />
+      <circle cx="11.5" cy="63" r="2.6" fill="#46566b" strokeWidth="1.6" />
+      <circle cx="11.5" cy="76" r="2.6" fill="#46566b" strokeWidth="1.6" />
+      <rect x="4" y="90" width="84" height="9" rx="3" fill="#7b8797" />
+      <rect x="9" y="99" width="13" height="8" rx="2" fill="#7b8797" />
+      <rect x="70" y="99" width="13" height="8" rx="2" fill="#7b8797" />
     </svg>
   );
 }
 
 export function HeatDashboardPage() {
-  const { state } = useStore();
+  const { state, openTrace } = useStore();
   const { canRead } = useAccess();
   const fu = useFurnaces();
   const [period, setPeriod] = useState<Period>('today');
@@ -120,12 +127,22 @@ export function HeatDashboardPage() {
     cols: [{ label: 'Job No.', key: 'job' }, { label: 'Product', key: 'product', width: 26 }, { label: 'Material grade', key: 'grade', width: 22 }, { label: 'Furnace', key: 'furnace', width: 20 }, { label: 'Cycle', key: 'cycle' }, { label: 'Start', key: 'start', width: 18 }, { label: 'End', key: 'end', width: 18 }, { label: 'Qty (PCS)', key: 'qty', kind: 'num' }, { label: 'Temp. (°C)', key: 'temp', kind: 'num' }, { label: 'Hardness', key: 'hardness' }, { label: 'Status', key: 'status' }],
     totals: ['qty'],
   });
+  // without a mouse: ↑ ↓ move between the jobs (the cycles below follow), Enter opens the job's full record
+  const rowKey = (e: React.KeyboardEvent<HTMLTableRowElement>, jobNo: string) => {
+    if (e.target !== e.currentTarget) return;
+    const row = e.currentTarget;
+    const next = (e.key === 'ArrowDown' ? row.nextElementSibling : e.key === 'ArrowUp' ? row.previousElementSibling : null) as HTMLElement | null;
+    if (e.key === 'Enter') openTrace(jobNo);
+    else if (next) next.focus();
+    else return;
+    e.preventDefault();
+  };
   const statusIcon = (tone: Tone) => (tone === 'run1' ? <Flame size={14} /> : tone === 'run2' ? <LoaderCircle size={14} /> : tone === 'done' ? <CircleCheck size={14} /> : <Clock size={14} />);
 
   return (
     <div className="htd">
       <div className="htd-head">
-        <Flame className="htd-head-flame" size={46} fill="currentColor" />
+        <span className="htd-head-flame"><Flame size={30} fill="currentColor" /></span>
         <div className="htd-head-text">
           <h1>Heat Treatment Dashboard</h1>
           <p>Furnace Status, Production Plan &amp; Cycle Tracking</p>
@@ -152,24 +169,34 @@ export function HeatDashboardPage() {
             const tone = !f.active ? 'off' : run ? (run.setup === 2 ? 'run2' : 'run1') : 'free';
             const total = run ? Date.parse(run.endsAt) - Date.parse(run.startedAt) : 0;
             const gone = run ? Math.min(total, Math.max(0, now - Date.parse(run.startedAt))) : 0;
+            const percent = total ? Math.round((gone / total) * 100) : 0;
+            const status = !f.active ? 'Switched off' : run ? 'Running' : 'Available';
             return (
-              <button type="button" key={f.id} className={`htd-furnace htd-${tone}`} onClick={() => (run ? setPicked(run.jobNo) : canRead('furnaces') && go('furnaces'))} title={run ? `${info(run.jobNo).name} — show below` : 'Open Furnace Management'}>
-                <span className="htd-ficon">{f.active ? <FurnaceIcon /> : <Wrench size={26} />}</span>
-                <span className="htd-fbody">
-                  <span className="htd-fhead">
-                    <b>{f.name}</b>
-                    <em>{!f.active ? 'Switched off' : run ? `${cycleName(run.setup)} Running` : 'Available'}</em>
-                  </span>
-                  {run ? (
-                    <>
-                      <span><CalendarDays size={15} /> Job : {run.jobNo}</span>
-                      <span><Clock size={15} /> {fmtTime(run.startedAt)} – {fmtTime(run.endsAt)}</span>
-                      <span className="htd-hrs">{hours(gone)} / {hours(total)} Hrs</span>
-                      <span className="htd-bar"><i style={{ width: `${total ? (gone / total) * 100 : 0}%` }} /></span>
-                    </>
-                  ) : (
-                    f.active && <span><CalendarDays size={15} /> Next Batch : {next ? `${next.jobNo}, ${fmtTime(next.startedAt)}` : '–'}</span>
-                  )}
+              <button type="button" key={f.id} className={`htd-furnace htd-${tone}`} onClick={() => (run ? setPicked(run.jobNo) : canRead('furnaces') && go('furnaces'))} title={run ? 'Show this job below' : 'Open Furnace Management'}>
+                <span className="htd-fhead">
+                  <b title={f.name}>{f.name}</b>
+                </span>
+                <span className="htd-fmain">
+                <FurnaceIcon off={!f.active} />
+                <span className="htd-finfo">
+                <span className="htd-fstate">
+                  <em><i />{status}</em>
+                  {run && <span>{cycleName(run.setup)}</span>}
+                </span>
+                {run ? (
+                  <>
+                    <span className="htd-fline"><span>Job</span><b>{run.jobNo}</b></span>
+                    <span className="htd-fline"><span>Time</span><b>{fmtTime(run.startedAt)} – {fmtTime(run.endsAt)}</b></span>
+                    <span className="htd-fline"><span>Progress</span><b>{hours(gone)} / {hours(total)} hrs · {percent}%</b></span>
+                    <span className="htd-bar"><i style={{ width: `${percent}%` }} /></span>
+                  </>
+                ) : (
+                  <>
+                    <span className="htd-fline"><span>Next job</span><b>{next ? next.jobNo : '–'}</b></span>
+                    <span className="htd-fline"><span>Starts</span><b>{next ? fmtDateTimeShort(next.startedAt) : '–'}</b></span>
+                  </>
+                )}
+                </span>
                 </span>
               </button>
             );
@@ -205,10 +232,10 @@ export function HeatDashboardPage() {
                   const x = info(p.jobNo);
                   const names = [...new Set([...p.c1, ...p.c2].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).map((l) => furnaceName(l.furnaceId)))];
                   return (
-                    <tr key={p.jobNo} className={chosen?.jobNo === p.jobNo ? 'htd-picked' : ''} tabIndex={0} onClick={() => setPicked(p.jobNo)} onKeyDown={(e) => e.key === 'Enter' && setPicked(p.jobNo)}>
+                    <tr key={p.jobNo} className={chosen?.jobNo === p.jobNo ? 'htd-picked' : ''} tabIndex={0} onClick={() => setPicked(p.jobNo)} onFocus={() => setPicked(p.jobNo)} onKeyDown={(e) => rowKey(e, p.jobNo)}>
                       <td>{i + 1}</td>
                       <td className="htd-job"><JobLink jobNo={p.jobNo} /></td>
-                      <td className="htd-left">{x.name}</td>
+                      <td className="htd-left" title={`${x.name} — Enter opens the job`}>{x.name}</td>
                       <td>{x.grade}</td>
                       <td title={names.join('\n')}>{names[0] ?? '–'}{names.length > 1 && <span className="muted"> +{names.length - 1}</span>}</td>
                       <td>{cycleCell(p.c1)}</td>

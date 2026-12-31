@@ -2097,31 +2097,22 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 :root[data-theme='dark'] .htd-furnace, :root[data-theme='dark'] .htd-cycle { --soft: var(--surface-2); }
 
 .htd-furnaces { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.htd-furnace { display: flex; align-items: flex-start; gap: 12px; text-align: left; padding: 14px; font: inherit; color: var(--text); cursor: pointer; background: linear-gradient(160deg, var(--soft), var(--surface) 90%); border: 1px solid color-mix(in srgb, var(--htd) 22%, transparent); border-radius: 14px; }
-.htd-furnace:hover { box-shadow: var(--shadow); }
-.htd-ficon { color: var(--htd); flex-shrink: 0; display: grid; place-items: center; width: 46px; min-height: 48px; }
-.htd-fbody { display: grid; gap: 5px; flex: 1; min-width: 0; font-size: 13px; align-content: start; }
-.htd-fbody > span { display: flex; align-items: center; gap: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.htd-fbody > span svg { flex-shrink: 0; }
-.htd-fbody > .htd-fhead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; white-space: normal; margin-bottom: 4px; }
-.htd-fhead b { font-size: 14.5px; font-weight: 700; }
-.htd-fhead em { font-style: normal; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 8px; color: var(--htd); background: color-mix(in srgb, var(--htd) 13%, transparent); white-space: nowrap; }
-.htd-hrs { color: var(--htd); font-weight: 600; }
-.htd-fbody > .htd-bar { display: block; height: 8px; border-radius: 5px; background: color-mix(in srgb, var(--htd) 15%, transparent); }
-.htd-bar i { display: block; height: 100%; border-radius: 5px; background: var(--htd); }
 
 .htd-plan { overflow: hidden; display: flex; flex-direction: column; }
 .htd-plan-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; background: #0f766e; color: #fff; padding: 9px 14px; }
 .htd-plan-head h3 { margin: 0 auto 0 0; display: flex; align-items: center; gap: 12px; font-size: 17px; color: #fff; }
 .htd-plan-head .btn { background: #fff; color: #0f172a; border-color: #fff; height: 32px; padding: 0 12px; font-size: 12.5px; }
-.htd-scroll { overflow: auto; }
+.htd-scroll { overflow-x: auto; }
 .htd-grid { width: 100%; border-collapse: collapse; font-size: 13px; }
 .htd-grid th, .htd-grid td { border: 1px solid var(--border); text-align: center; padding: 6px 10px; vertical-align: middle; }
 .htd-grid th { position: sticky; top: 0; z-index: 1; background: #ecfdf5; font-size: 12.5px; font-weight: 700; color: var(--text); white-space: nowrap; }
 :root[data-theme='dark'] .htd-grid th { background: var(--surface-3); }
 .htd-grid td.htd-left { text-align: left; }
 .htd-grid tbody tr { cursor: pointer; }
-.htd-grid tbody tr.htd-picked, .htd-grid tbody tr:hover { background: var(--primary-50); }
+.htd-grid tbody tr { background: var(--surface); transition: background 0.12s; }
+.htd-grid tbody tr:hover { background: var(--surface-2); }
+/* the job shown below is marked by a thin line at its left edge, not by a tint */
+.htd-grid tbody tr.htd-picked td:first-child { box-shadow: inset 3px 0 0 var(--primary); font-weight: 700; }
 .htd-grid .htd-job { white-space: nowrap; }
 .htd-grid .htd-job > * { vertical-align: middle; margin: 0 2px; }
 .htd .job-link { background: none; border: 0; box-shadow: none; padding: 0; font-weight: 700; font-size: 13px; }
@@ -2134,7 +2125,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .htd-panel-head h3 { margin: 0; display: flex; align-items: center; gap: 9px; font-size: 15px; }
 .htd-panel-head h3 svg { color: #0f766e; }
 .htd-viewall { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; color: var(--primary); }
-.htd-cycles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; overflow: auto; min-height: 0; }
+.htd-cycles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .htd-c1 { --htd: #ea580c; --soft: #ffedd5; }
 .htd-c2 { --htd: #6d28d9; --soft: #ede9fe; }
 .htd-cycle { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; align-self: start; }
@@ -2142,18 +2133,64 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .htd-row { display: grid; grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1.2fr); align-items: center; gap: 8px; padding: 4px 14px; font-size: 12.5px; border-top: 1px solid var(--border); }
 .htd-row-status { padding-top: 6px; padding-bottom: 6px; }
 .htd-row-status .htd-pill { min-width: 0; justify-self: start; }
-.htd-history { list-style: none; margin: 0; padding: 0; overflow: auto; min-height: 0; }
+.htd-history { list-style: none; margin: 0; padding: 0; }
 .htd-history li { display: grid; grid-template-columns: 24px 130px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid var(--border); font-size: 13px; }
 .htd-ok { color: #15803d; }
 .htd-going { color: #6d28d9; }
 
-/* a desktop screen: everything on one screen; the plan, the cycles and the history scroll inside their own cards */
-@media (min-width: 1101px) and (min-height: 640px) {
-  .htd { height: calc(100vh - 104px); }
-  .htd > * { flex-shrink: 0; }
-  .htd > .htd-plan { flex: 0 1 auto; min-height: 150px; max-height: 38%; }
-  .htd-plan .htd-scroll { min-height: 0; }
-  .htd > .htd-cols { flex: 1 1 0; min-height: 230px; grid-template-rows: minmax(0, 1fr); }
-}
 @media (max-width: 1100px) { .htd-furnaces { grid-template-columns: repeat(2, minmax(0, 1fr)); } .htd-cols { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .htd-furnaces, .htd-cycles { grid-template-columns: 1fr; } .htd-head { flex-wrap: wrap; } }
+/* the plan shows three jobs at a time, the rest scroll under the fixed header: every line is one line high, so three fit exactly */
+.htd .htd-grid th { height: 36px; }
+.htd .htd-grid td { height: 48px; white-space: nowrap; }
+.htd .htd-grid td.htd-left { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.htd .htd-scroll { max-height: calc(36px + 3 * 48px + 2px); overflow: auto; }
+
+/* Heat Treatment Dashboard: furnace cards — white, one thin status line on top, facts in label / value rows */
+.htd-furnace { display: flex; flex-direction: column; gap: 9px; text-align: left; font: inherit; color: var(--text); cursor: pointer; background: var(--surface); border: 1px solid var(--border); border-top: 3px solid var(--htd); border-radius: 12px; padding: 14px 16px; min-width: 0; transition: box-shadow 0.15s, border-color 0.15s; }
+.htd-furnace:hover { box-shadow: var(--shadow); }
+.htd-fhead { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.htd-ficon { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); color: var(--htd); }
+.htd-fhead b { font-size: 14px; font-weight: 700; line-height: 1.3; }
+.htd-fstate { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 9px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
+.htd-fstate em { display: inline-flex; align-items: center; gap: 7px; font-style: normal; font-weight: 700; color: var(--htd); }
+.htd-fstate em i { width: 8px; height: 8px; border-radius: 50%; background: var(--htd); box-shadow: 0 0 0 3px color-mix(in srgb, var(--htd) 18%, transparent); }
+.htd-fline { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+.htd-fline > span { color: var(--text-3); }
+.htd-fline b { font-weight: 600; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.htd-bar { display: block; height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; margin-top: auto; }
+.htd-bar i { display: block; height: 100%; background: var(--htd); }
+
+/* furnace cards: name on top, the furnace at the left, status and facts at the right */
+.htd-head .htd-head-flame { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 12px; background: var(--primary); color: #fff; }
+.htd-fhead { justify-content: center; text-align: center; }
+.htd-fhead b { font-size: 15px; font-weight: 800; }
+.htd-fmain { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; }
+.htd-art { width: 82px; height: 98px; flex-shrink: 0; }
+.htd-finfo { display: flex; flex-direction: column; gap: 9px; flex: 1; min-width: 0; }
+.htd-finfo .htd-fstate { border: 0; padding: 0; }
+.htd-fstate em { padding: 4px 11px; border-radius: 8px; background: color-mix(in srgb, var(--htd) 11%, transparent); font-size: 12.5px; }
+.htd-fstate em i { box-shadow: none; width: 10px; height: 10px; }
+.htd-finfo .htd-bar { height: 9px; border-radius: 5px; }
+.htd-finfo .htd-bar i { border-radius: 5px; }
+@media (min-width: 1101px) and (max-width: 1500px) { .htd-art { width: 60px; height: 72px; } .htd-fmain { gap: 10px; } .htd-fline { font-size: 11.5px; } }
+
+/* every column of the plan fits the card: fixed shares of the width, long text goes on to a second line instead of scrolling sideways */
+.htd .htd-grid { table-layout: fixed; }
+.htd .htd-grid th, .htd .htd-grid td { padding: 3px 6px; white-space: normal; overflow: hidden; overflow-wrap: break-word; line-height: 1.3; }
+.htd .htd-grid th { font-size: 12px; }
+.htd .htd-grid td { font-size: 12px; }
+.htd .htd-grid th:nth-child(1) { width: 5%; }
+.htd .htd-grid th:nth-child(2) { width: 14%; }
+.htd .htd-grid th:nth-child(3) { width: 17%; }
+.htd .htd-grid th:nth-child(4) { width: 9%; }
+.htd .htd-grid th:nth-child(5) { width: 17%; }
+.htd .htd-grid th:nth-child(6), .htd .htd-grid th:nth-child(7) { width: 12.5%; }
+.htd .htd-grid th:nth-child(8) { width: 13%; }
+.htd .htd-grid td.htd-left { max-width: none; }
+.htd .htd-grid .nowrap { white-space: normal; }
+.htd .htd-grid .job-link { font-size: 12px; }
+.htd .htd-grid .htd-pill { min-width: 0; max-width: 100%; white-space: normal; font-size: 11.5px; padding: 3px 7px; gap: 4px; }
+/* rows keep clear of the fixed header when the arrows scroll the plan */
+.htd .htd-scroll { scroll-padding-top: 40px; }
+.htd-grid tbody tr:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
