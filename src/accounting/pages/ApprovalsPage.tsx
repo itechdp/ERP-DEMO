@@ -34,7 +34,12 @@ export function VoucherApprovalsPage() {
   const load = useCallback(async (sync: boolean) => {
     setLoading(true);
     try {
-      if (sync) await syncDrafts().catch((e) => toast({ kind: 'error', title: 'Could not check ERP documents for new drafts', message: e instanceof Error ? e.message : String(e) }));
+      if (sync) {
+        const unreached = (e: unknown) => /failed to fetch|networkerror|load failed/i.test(e instanceof Error ? e.message : String(e));
+        await syncDrafts()
+          .catch((e) => (unreached(e) ? new Promise((r) => setTimeout(r, 1500)).then(syncDrafts) : Promise.reject(e)))
+          .catch((e) => toast({ kind: 'error', title: 'Could not check ERP documents for new drafts', message: unreached(e) ? 'The server could not be reached. Check the internet connection, then press Refresh. The drafts already listed are not affected.' : e instanceof Error ? e.message : String(e) }));
+      }
       setDrafts(await fetchDrafts());
       setErr(null);
     } catch (e) {

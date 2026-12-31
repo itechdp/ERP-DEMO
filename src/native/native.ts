@@ -71,7 +71,7 @@ export async function printDocument(title: string, html: string): Promise<void> 
 }
 
 /** print the page that is on screen (what window.print() does in a browser) */
-export async function printPage(title = document.title || 'ForgeFlow ERP'): Promise<void> {
+export async function printPage(title = document.title || 'Everest Auto Forge ERP'): Promise<void> {
   if (isNative()) await NativePrint.printPage({ title });
   else window.print();
 }

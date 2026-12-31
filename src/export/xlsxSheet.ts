@@ -176,12 +176,22 @@ const val = (v: SheetValue, extra: object = {}): Cell => {
   return txt(v, extra);
 };
 
+/** the logo is read once, not again for every download */
+let logoFile: Promise<{ blob: Blob; bmp: ImageBitmap } | null> | null = null;
+const readLogo = () =>
+  (logoFile ??= fetch('/everest-logo.png')
+    .then(async (res) => (res.ok ? res.blob().then(async (blob) => ({ blob, bmp: await createImageBitmap(blob) })) : null))
+    .catch(() => null)
+    .then((found) => {
+      if (!found) logoFile = null; // try again next time
+      return found;
+    }));
+
 async function logo(logoHeight = 34): Promise<{ content: Blob; width: number; height: number } | null> {
   try {
-    const res = await fetch('/everest-logo.png');
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    const bmp = await createImageBitmap(blob);
+    const found = await readLogo();
+    if (!found) return null;
+    const { blob, bmp } = found;
     const height = logoHeight; // 34 fits the standard two header rows; a sheet with taller header rows can ask for more
     return { content: blob, width: Math.round((bmp.width / bmp.height) * height), height };
   } catch {

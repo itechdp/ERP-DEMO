@@ -22,10 +22,11 @@ export function printHtml(title: string, body: string, css = '') {
   f.contentWindow!.focus();
   // Chrome names the PDF after the top page's title, not the iframe's — borrow it while the print box is open
   const oldTitle = document.title;
-  setTimeout(() => {
+  const pictures = Promise.all([...doc.images].map((i) => i.decode().catch(() => undefined)));
+  void Promise.race([pictures, new Promise((r) => setTimeout(r, 1500))]).then(() => {
     document.title = title;
     f.contentWindow!.print();
     document.title = oldTitle;
     setTimeout(() => f.remove(), 1500);
-  }, 250);
+  });
 }

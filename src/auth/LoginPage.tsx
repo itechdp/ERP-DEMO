@@ -43,7 +43,7 @@ export function LoginPage() {
             <div className="login-logo">
               <img src="/everest-icon.png" alt="Everest Auto Forge" className="login-logo-img" />
             </div>
-            <h1>ForgeFlow ERP</h1>
+            <h1>Everest Auto Forge ERP</h1>
             <p>SECURE ACCESS</p>
             <span className="login-bar" />
             <small>Forging &amp; casting production — raw material to dispatch</small>

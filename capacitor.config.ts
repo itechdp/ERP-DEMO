@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.everest.forgeflow',
-  appName: 'ForgeFlow ERP',
+  appName: 'Everest Auto Forge ERP',
   webDir: 'dist',
   android: { backgroundColor: '#f6f8fb' },
   plugins: {

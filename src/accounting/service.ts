@@ -295,20 +295,25 @@ export async function fetchBillItems(billId: number): Promise<BillItem[]> {
 /** the items of many bills at once, by bill id (the item-wise bill register) — asked in groups of bills, and page by page past the server's row limit */
 export async function fetchItemsOfBills(billIds: number[]): Promise<Map<number, BillItem[]>> {
   const out = new Map<number, BillItem[]>();
-  for (let at = 0; at < billIds.length; at += 200) {
-    const ids = billIds.slice(at, at + 200);
-    for (let from = 0; ; ) {
-      const { data, error } = await supabase.from('acc_bill_items').select('*').in('bill_id', ids).order('bill_id').order('line_order').order('id').range(from, from + 999);
+  const group = async (ids: number[]) => {
+    const rows: Row[] = [];
+    for (let total = 1; rows.length < total; ) {
+      // the first request also says how many lines there are, so no extra empty request is needed to find the end
+      const { data, error, count } = await supabase.from('acc_bill_items').select('*', rows.length ? {} : { count: 'exact' }).in('bill_id', ids).order('bill_id').order('line_order').order('id').range(rows.length, rows.length + 999);
       fail(error);
-      const page = (data ?? []) as Row[];
-      if (!page.length) break;
-      for (const r of page) {
+      if (!rows.length) total = count ?? 0;
+      if (!data?.length) break;
+      rows.push(...(data as Row[]));
+    }
+    return rows;
+  };
+  const groups = Array.from({ length: Math.ceil(billIds.length / 200) }, (_, k) => billIds.slice(k * 200, k * 200 + 200));
+  for (const rows of await Promise.all(groups.map(group))) {
+      for (const r of rows) {
         const id = n(r.bill_id);
         if (!out.has(id)) out.set(id, []);
         out.get(id)!.push(toBillItem(r));
       }
-      from += page.length;
-    }
   }
   return out;
 }

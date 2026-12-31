@@ -582,6 +582,8 @@ export const APP_RESOURCES: AppResourceDefinition[] = [...BASE_RESOURCES, ...TAB
 /** Route → Resource Key map (e.g. 'purchase-dashboard' → 'purchase_dashboard') */
 export const ROUTE_RESOURCE: Record<string, string> = {
   ...Object.fromEntries(APP_RESOURCES.map((r) => [r.route, r.key])),
+  // the Heat Treatment Dashboard only shows furnace data: whoever may open Furnace Management may open it
+  'heat-treatment-dashboard': 'furnaces',
 };
 
 /** Resource Key → Route map */

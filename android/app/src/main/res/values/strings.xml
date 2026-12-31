@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">ForgeFlow ERP</string>
-    <string name="title_activity_main">ForgeFlow ERP</string>
+    <string name="app_name">Everest Auto Forge ERP</string>
+    <string name="title_activity_main">Everest Auto Forge ERP</string>
     <string name="package_name">com.everest.forgeflow</string>
     <string name="custom_url_scheme">com.everest.forgeflow</string>
 </resources>

@@ -123,7 +123,7 @@ const workflowItems = (): NavItem[] => {
     by('cutting'),
     by('forging'),
     by('trimming'),
-    { route: 'heat-treatment-group', label: 'Heat Treatment', icon: Flame, children: [{ ...by('production-planning'), label: 'Planning' }, { ...by('furnaces'), label: 'Furnace Management' }, { route: 'heat-treatment-reports', label: 'Reports', icon: FileBarChart }] },
+    { route: 'heat-treatment-group', label: 'Heat Treatment', icon: Flame, children: [{ route: 'heat-treatment-dashboard', label: 'Dashboard', icon: LayoutGrid }, { ...by('production-planning'), label: 'Planning' }, { ...by('furnaces'), label: 'Furnace Management' }, { route: 'heat-treatment-reports', label: 'Reports', icon: FileBarChart }] },
     { route: 'machinery', label: 'Machinery', icon: Wrench, children: MACHINERY_ITEMS },
     by('finished-goods'),
     by('dispatch'),

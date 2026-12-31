@@ -118,7 +118,7 @@ export function DayBookList() {
 }
 
 // -------------------------------------------------------------- bank book ---
-/** Bank Receipts (Debit — money into the bank) and Bank Payments (Credit — money out), oldest first */
+/** Bank Payments in the Debit column and Bank Receipts in the Credit column (as the client keeps their book), oldest first */
 export function BankBook() {
   const { books, loading, error, reload } = useAccBooks();
   const [fy] = useFy();
@@ -133,7 +133,7 @@ export function BankBook() {
       .map((v) => {
         const receipt = v.kind === 'bank_receipt';
         const bankId = receipt ? v.to : v.from;
-        return { id: v.id, date: v.date, no: v.no, party: names.get(receipt ? v.from : v.to) ?? '', bankId, bank: names.get(bankId) ?? '', type: receipt ? 'Bank Receipt' : 'Bank Payment', debit: receipt ? v.amount : null, credit: receipt ? null : v.amount };
+        return { id: v.id, date: v.date, no: v.no, party: names.get(receipt ? v.from : v.to) ?? '', bankId, bank: names.get(bankId) ?? '', type: receipt ? 'Bank Receipt' : 'Bank Payment', debit: receipt ? null : v.amount, credit: receipt ? v.amount : null };
       })
       .sort((a, b) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no, undefined, { numeric: true }));
   }, [books, fy]);
@@ -190,17 +190,17 @@ export function BankBook() {
                   {pg.rows.map((r) => (
                     <tr key={r.id} className="row-click" onClick={() => go(av(r.type === 'Bank Receipt' ? 'bank-receipt' : 'bank-payment', { id: r.id, mode: 'view', back: ar('bank-book') }))}>
                       <td className="nowrap">{fmtDate(r.date)}</td>
-                      <td className={`acct-no ${r.debit != null ? 'in' : 'out'}`}>{r.no}</td>
+                      <td className={`acct-no ${r.type === 'Bank Receipt' ? 'in' : 'out'}`}>{r.no}</td>
                       <td>{r.party || '—'}</td>
                       <td>{r.type}</td>
-                      <td className="r num nowrap">{r.debit != null ? inr(r.debit) : ''}</td>
-                      <td className="r num nowrap">{r.credit != null ? inr(r.credit) : ''}</td>
+                      <td className="r num nowrap">{r.debit != null ? <span className="loss">{inr(r.debit)}</span> : ''}</td>
+                      <td className="r num nowrap">{r.credit != null ? <span className="gain">{inr(r.credit)}</span> : ''}</td>
                     </tr>
                   ))}
                   <tr className="total-row">
                     <td colSpan={4} className="strong">Total</td>
-                    <td className="r num strong nowrap">{inr(debit)}</td>
-                    <td className="r num strong nowrap">{inr(credit)}</td>
+                    <td className="r num strong nowrap"><span className="loss">{inr(debit)}</span></td>
+                    <td className="r num strong nowrap"><span className="gain">{inr(credit)}</span></td>
                   </tr>
                 </tbody>
               </table>
