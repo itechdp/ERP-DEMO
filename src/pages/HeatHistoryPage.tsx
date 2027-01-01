@@ -14,6 +14,7 @@ import { FORM_FORMATS } from '../export/xlsxSheet';
  * Workflow → Heat Treatment → Batch History: every furnace batch ever saved, newest first, with the date and time it went in and came out.
  * Read only — batches are corrected or deleted on Heat Treatment → Planning.
  */
+// a saved time as the day it falls on, written the way the other lists write dates
 const date = (at: string) => fmtDate(toDay(at));
 const toDay = (at: string) => {
   const d = new Date(at);
@@ -21,6 +22,7 @@ const toDay = (at: string) => {
 };
 /** when the batch came out: the time it was released early, else its planned end */
 const outAt = (l: FurnaceLoad) => (l.releasedAt && Date.parse(l.releasedAt) < Date.parse(l.endsAt) ? l.releasedAt : l.endsAt);
+// how long the batch was in the furnace, as hours and minutes
 const lasted = (l: FurnaceLoad) => {
   const mins = Math.max(0, Math.round((Date.parse(outAt(l)) - Date.parse(l.startedAt)) / 60_000));
   return `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ''}`;

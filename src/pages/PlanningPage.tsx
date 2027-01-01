@@ -25,13 +25,6 @@ const HT: ProcessStage = 'heatTreatment';
 const skipsHT = (s: ReturnType<typeof useStore>['state'], jobNo: string, productDoesHT: boolean) =>
   !productDoesHT || !!s.forging.find((r) => r.jobNo === jobNo)?.params.skipHeatTreatment || s.jobWork.some((w) => w.jobNo === jobNo && !w.processes.heatTreatment);
 
-/**
- * Workflow → Heat Treatment → Planning: the pending queue. Pieces that finish Trimming wait here (no approval). Each job is loaded into furnaces in
- * one or more BATCHES — furnace, pieces (nags), weight, start and end date and time typed by hand — until all its pieces are in. Then Heat Treatment is
- * completed on the job (the Complete button), and the pieces go on to the next stage.
- *  · Ready        — the pieces are already at Heat Treatment (the earlier process is finished)
- *  · Not in stock — the job is still at an earlier process; it can be planned once its pieces arrive
- */
 /** "30 Dec, 12:15 pm → 08:15 pm"; the date is written again only when the batch ends on another day */
 function BatchTimes({ l }: { l: FurnaceLoad }) {
   const sameDay = new Date(l.startedAt).toDateString() === new Date(l.endsAt).toDateString();
@@ -42,6 +35,7 @@ function BatchTimes({ l }: { l: FurnaceLoad }) {
   );
 }
 
+// how many batches of a job are listed before the rest are only counted
 const SHOWN = 6;
 /** the batches of a job as aligned lines: the 1st cycle, then the 2nd, each with its furnace, times, pieces and where it stands */
 function BatchList({ loads, furnaces, now, onEdit, onDelete }: { loads: FurnaceLoad[]; furnaces: { id: number; name: string }[]; now: number; onEdit: (l: FurnaceLoad) => void; onDelete: (l: FurnaceLoad) => void }) {
@@ -79,6 +73,13 @@ function BatchList({ loads, furnaces, now, onEdit, onDelete }: { loads: FurnaceL
   );
 }
 
+/**
+ * Workflow → Heat Treatment → Planning: the pending queue. Pieces that finish Trimming wait here (no approval). Each job is loaded into furnaces in
+ * one or more BATCHES — furnace, pieces (nags), weight, start and end date and time typed by hand — until all its pieces are in. Then Heat Treatment is
+ * completed on the job (the Complete button), and the pieces go on to the next stage.
+ *  · Ready        — the pieces are already at Heat Treatment (the earlier process is finished)
+ *  · Not in stock — the job is still at an earlier process; it can be planned once its pieces arrive
+ */
 export function PlanningPage() {
   const { state, openAction, run } = useStore();
   const fu = useFurnaces();

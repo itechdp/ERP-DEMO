@@ -61,7 +61,9 @@ export function HeatDashboardPage() {
 
   const now = fu.now;
   const since = period === 'all' ? 0 : new Date(now).setHours(0, 0, 0, 0) - (period === 'week' ? 6 * DAY : 0);
+  // the furnace's name for a batch; a deleted furnace is still shown as "Furnace"
   const furnaceName = (id: number) => fu.furnaces.find((f) => f.id === id)?.name ?? 'Furnace';
+  // what the cards and tables show about a job: product, grade and target temperature
   const info = (jobNo: string) => {
     const job = state.jobs.find((j) => j.jobNo === jobNo);
     const product = job ? getProduct(state, job.productId) : undefined;

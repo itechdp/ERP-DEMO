@@ -210,6 +210,7 @@ export function useFurnaces() {
   return { ...data, active, free, runningIn, loadOfJob, loadsOfJob, nextFreeAt, now, refresh, hasFurnaces: active.length > 0 };
 }
 
+// the time of day in 12-hour form
 export const fmtTime = (iso: string | number) => new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 export const fmtLeft = (endsAt: string, now: number) => {
   const m = Math.max(0, Math.round((Date.parse(endsAt) - now) / 60000));
